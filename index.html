@@ -18287,6 +18287,57 @@ import {
       const area = document.getElementById('certificatePrintArea');
       const wrapper = document.getElementById('certPreviewWrapper');
       const badge = document.getElementById('certPreviewCountBadge');
+      // === FUNGSI PREVIEW SERTIFIKAT SATUAN (1 ANAK DARI DAFTAR BATCH) ===
+    window.previewSingleCertificateFromBatch = function (childIdOrName) {
+      const globalList = window.cachedGlobalKohortData || [];
+      let child = null;
+
+      if (childIdOrName && globalList.length > 0) {
+        const key = String(childIdOrName).trim().toLowerCase();
+        child = globalList.find(c =>
+          String(c.id || '').toLowerCase() === key ||
+          String(c.docId || '').toLowerCase() === key ||
+          String(c.nik || '').toLowerCase() === key ||
+          String(c.nama || c.nama_anak || c.namaBayi || '').trim().toLowerCase() === key
+        );
+      }
+
+      if (!child && childIdOrName) {
+        child = {
+          nama: String(childIdOrName),
+          desa: '-',
+          nama_ortu: '-',
+          tgl_lahir: '-',
+          nik: '-'
+        };
+      }
+
+      if (!child) {
+        alert('Data anak tidak ditemukan untuk preview sertifikat.');
+        return;
+      }
+
+      // Render sementara hanya 1 anak menggunakan layout sertifikat asli
+      const origFn = window.openBatchCertificatePreview;
+      const chipContainer = document.getElementById('batchQrSelectedChips');
+      const oldChips = chipContainer ? chipContainer.innerHTML : '';
+
+      // Simpan sementara & panggil ulang dengan 1 anak
+      if (chipContainer) {
+        const desa = child.desa || child.wilayah || '';
+        const nama = child.nama || child.nama_anak || child.namaBayi || String(childIdOrName);
+        chipContainer.innerHTML = `<span>${nama}${desa ? ` (${desa})` : ''} ×</span>`;
+      }
+
+      if (typeof origFn === 'function') {
+        origFn();
+      }
+
+      // Kembalikan daftar chip semula agar pilihan batch Anda tidak hilang
+      if (chipContainer) {
+        chipContainer.innerHTML = oldChips;
+      }
+    };
 
       if (!area || !wrapper) {
         alert('Elemen area sertifikat (#certificatePrintArea / #certPreviewWrapper) tidak ditemukan.');
