@@ -18220,14 +18220,14 @@ import {
   };
 </script>
 <!-- === AKHIR PATCH 2 === -->
-  <script>
+ <script>
   // === PEMULIHAN FUNGSI PREVIEW & CETAK SERTIFIKAT A4 LANDSCAPE ===
   (function () {
     function getSelectedChildrenForCert() {
       const globalList = window.cachedGlobalKohortData || [];
       let ids = [];
 
-      // Cek beberapa kemungkinan nama penampung anak terpilih di kode Anda
+      // 1. Cek beberapa kemungkinan nama penampung anak terpilih di kode Anda
       if (window.selectedBatchQrIds instanceof Set) {
         ids = Array.from(window.selectedBatchQrIds);
       } else if (Array.isArray(window.selectedBatchQrIds)) {
@@ -18241,11 +18241,40 @@ import {
         return globalList.filter(c => ids.includes(c.id) || ids.includes(c.docId) || ids.includes(c.nik));
       }
 
-      // Fallback: ambil dari checkbox yang sedang tercentang di tabel jika ada
+      // 2. Fallback: ambil dari checkbox yang sedang tercentang di tabel jika ada
       const checkedBoxes = document.querySelectorAll('input[type="checkbox"].batch-qr-checkbox:checked, input[type="checkbox"][data-child-id]:checked');
       if (checkedBoxes.length > 0 && globalList.length > 0) {
         const domIds = Array.from(checkedBoxes).map(el => el.dataset.childId || el.value);
         return globalList.filter(c => domIds.includes(c.id) || domIds.includes(c.docId) || domIds.includes(c.nik));
+      }
+
+      // 3. Fallback utama dari layar: baca langsung chip di #batchQrSelectedChips
+      const chipContainer = document.getElementById('batchQrSelectedChips');
+      if (chipContainer) {
+        const chips = Array.from(chipContainer.children).filter(el => el.textContent.trim().length > 0);
+        if (chips.length > 0) {
+          return chips.map((chip) => {
+            const rawText = chip.textContent.replace(/[×x✕]\s*$/i, '').trim();
+            const match = rawText.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+            const namaChip = (match ? match[1] : rawText).trim();
+            const desaChip = (match ? match[2] : '').trim();
+
+            const found = globalList.find(c => {
+              const cNama = (c.nama || c.nama_anak || c.namaBayi || '').trim().toLowerCase();
+              return cNama === namaChip.toLowerCase();
+            });
+
+            if (found) return found;
+
+            return {
+              nama: namaChip,
+              desa: desaChip,
+              nama_ortu: '-',
+              tgl_lahir: '-',
+              nik: '-'
+            };
+          });
+        }
       }
 
       return [];
@@ -18274,7 +18303,6 @@ import {
         return;
       }
 
-      // Ambil identitas & aset White-Label jika tersedia di halaman
       const wl = window.activeWhiteLabelConfig || window.WHITE_LABEL_CONFIG || {};
       const faskesName = wl.faskesName || wl.namaFaskes || 'Puskesmas';
       const dinkesName = wl.dinkesName || wl.namaDinkes || 'Dinas Kesehatan';
@@ -18378,7 +18406,6 @@ import {
         return;
       }
 
-      // Tambahkan rule CSS @page A4 landscape khusus saat mencetak sertifikat
       let styleTag = document.getElementById('dynamicCertPrintStyle');
       if (!styleTag) {
         styleTag = document.createElement('style');
