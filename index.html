@@ -14435,18 +14435,20 @@ window.hapusTrans = async function(docId) {
           c2.alignment = { horizontal: 'left', vertical: 'middle' };
         };
 
-        // =====================================================================
+                // =====================================================================
         // SHEET 1: REGISTER KOHORT MATRIKS
         // Freeze Panes: No (Kolom 1) s/d Alamat / RT (Kolom 9) + Baris 1-4
         // =====================================================================
         const ws1 = workbook.addWorksheet('Register Kohort Matriks', {
           views: [{ state: 'frozen', xSplit: 9, ySplit: 4 }]
         });
+        const totalColsS1 = 9 + activeAntigenList.length + 1;
+        const lastColLetterS1 = ws1.getColumn(totalColsS1).letter;
         styleTitleRow(
           ws1,
           `LAPORAN REGISTER KOHORT MATRIKS TERFILTER - ${faskesKumUpper}`,
           `Periode: ${monthNameStr} ${yearLabelStr} | Wilayah: ${desaSel === 'ALL' ? 'Semua Desa' : desaSel} | Antigen: ${antigenSel === 'ALL' ? 'Semua' : antigenSel}`,
-          'O'
+          lastColLetterS1
         );
 
         const headerRow1 = ['No', 'Desa', 'Nama Sasaran', 'Posyandu/Pustu', 'Tanggal Lahir', 'L/P', 'Orang Tua / Suami', 'WhatsApp', 'Alamat / RT'];
@@ -14686,11 +14688,13 @@ window.hapusTrans = async function(docId) {
         const ws3 = workbook.addWorksheet('Rekapan Total Penerima', {
           views: [{ state: 'frozen', xSplit: 4, ySplit: 5 }]
         });
+        const totalColsS3 = 4 + (activeAntigenList.length * 3) + 2;
+        const lastColLetterS3 = ws3.getColumn(totalColsS3).letter;
         styleTitleRow(
           ws3,
           `REKAPITULASI JUMLAH PENERIMA VAKSIN TERFILTER - ${faskesKumUpper}`,
           `Periode: ${monthNameStr} ${yearLabelStr} | Wilayah: ${desaSel === 'ALL' ? 'Semua Desa' : desaSel}`,
-          'O'
+          lastColLetterS3
         );
 
         const r4s3 = ws3.getRow(4);
@@ -14863,11 +14867,13 @@ window.hapusTrans = async function(docId) {
         const ws4 = workbook.addWorksheet('Rekapan Logistik Vaksin', {
           views: [{ state: 'frozen', xSplit: 3, ySplit: 5 }]
         });
+        const totalColsS4 = 3 + (ANTIGEN_GROUPS.length * 2) + 2;
+        const lastColLetterS4 = ws4.getColumn(totalColsS4).letter;
         styleTitleRow(
           ws4,
           `REKAPITULASI PEMAKAIAN LOGISTIK VAKSIN PER DESA - ${faskesKumUpper}`,
           `Periode: ${monthNameStr} ${yearLabelStr} | Wilayah: ${desaSel === 'ALL' ? 'Semua Desa' : desaSel}`,
-          'O'
+          lastColLetterS4
         );
 
         const r4s4 = ws4.getRow(4);
@@ -15010,7 +15016,7 @@ window.hapusTrans = async function(docId) {
     }
 
     // =========================================================================
-    // TAB 2: BIAS ANAK SEKOLAH
+    // TAB 2: BIAS ANAK SEKOLAH (LEGACY FALLBACK)
     // =========================================================================
     function initBiasDropdowns() {
       const sekolahSelect = document.getElementById('sekolah');
@@ -15234,7 +15240,7 @@ window.hapusTrans = async function(docId) {
     return window.generateShortChildId(window.getChildDocKey(data));
   };
 
-// Jembatan agar ModulCetakLabelQR (Partisi 3) otomatis memakai ID Pendek 6 karakter & menyimpan cache offline
+  // Jembatan agar ModulCetakLabelQR (Partisi 3) otomatis memakai ID Pendek 6 karakter & menyimpan cache offline
   window.getShortChildId = function(data) {
     if (typeof window.saveChildrenToOfflineCache === 'function') {
       window.saveChildrenToOfflineCache(data);
@@ -15310,17 +15316,7 @@ window.hapusTrans = async function(docId) {
     }
   };
 
-  // Sinkronisasi otomatis data yang sudah dimuat ke cache offline setiap 3 detik
-  setInterval(function() {
-    const candidateLists = [
-      typeof allChildrenData !== 'undefined' ? allChildrenData : null,
-      typeof childrenList !== 'undefined' ? childrenList : null,
-      typeof kohortData !== 'undefined' ? kohortData : null
-    ].filter(Array.isArray);
-    candidateLists.forEach(list => {
-      if (list.length > 0) window.saveChildrenToOfflineCache(list);
-    });
-  }, 3000);
+  // Sinkronisasi cache offline dilakukan secara on-demand (tanpa setInterval 3 detik yang membebani HP)
 
   // 4. Pembuat URL QR Pendek (?q=M7K29P)
   window.buildCompactChildQrUrl = function(data) {
@@ -15627,7 +15623,7 @@ window.BIAS_V2 = (function () {
     const role = String(
       (typeof activeUserRole !== 'undefined' && activeUserRole) ||
       (typeof currentUserRole !== 'undefined' && currentUserRole) ||
-      localStorage.getItem('pkm_app_role') ||
+      localStorage.getItem('pkm_active_role') ||
       ''
     ).toLowerCase();
     return role.includes('superadmin');
@@ -16299,7 +16295,6 @@ window.BIAS_V2 = (function () {
       totalSasaran++;
 
       if (isBiasMode) {
-        // Pada mode BIAS, hitung jumlah sasaran/capaian numerik & nama sekolah/desa
         const schoolOrDesa = (cells[1]?.textContent || '').trim();
         if (schoolOrDesa) desaSet.add(schoolOrDesa);
         const nums = cells.slice(3).map(td => parseIntSafe(td.textContent));
@@ -16355,7 +16350,6 @@ window.BIAS_V2 = (function () {
     const scopeEl = document.getElementById('capKpiScopeBadge');
     if (scopeEl) scopeEl.textContent = `Tahun ${thnTxt} • ${blnTxt}`;
 
-    // A. Dosis Bayi & Baduta dari tabel #containerCapaianBayiBaduta
     let sumExactDosis = 0;
     let sumKumDosis = 0;
     document.querySelectorAll('#containerCapaianBayiBaduta tbody tr').forEach(tr => {
@@ -16370,7 +16364,6 @@ window.BIAS_V2 = (function () {
     if (dosisEl) dosisEl.textContent = sumKumDosis.toLocaleString('id-ID');
     if (dosisSubEl) dosisSubEl.textContent = `Bulan terpilih: ${sumExactDosis.toLocaleString('id-ID')} dosis`;
 
-    // B. IDL & Kelengkapan Target Desa dari #containerTabelIDL
     const idlFootCells = document.querySelectorAll('#containerTabelIDL tfoot tr td');
     let idlPctText = (document.getElementById('badgeCapaianCount2')?.textContent || '0.0%').trim();
     let idlSubText = 'Kohort 9–11 bln dalam wilayah';
@@ -16406,7 +16399,6 @@ window.BIAS_V2 = (function () {
     const kejarEl = document.getElementById('capKpiKejarVal');
     if (kejarEl) kejarEl.textContent = kejarCount.toLocaleString('id-ID');
 
-    // Hitung kelengkapan target desa dalam wilayah (dinamis sesuai faskes aktif)
     const jmlDesaDalamWilayah = (typeof DESA_DALAM_WILAYAH !== 'undefined' && Array.isArray(DESA_DALAM_WILAYAH))
       ? DESA_DALAM_WILAYAH.length
       : 0;
@@ -16437,7 +16429,6 @@ window.BIAS_V2 = (function () {
       }
     }
 
-    // C. IBL dari #containerTabelIBL
     const iblFootCells = document.querySelectorAll('#containerTabelIBL tfoot tr td');
     let iblPctText = (document.getElementById('badgeCapaianCount2b')?.textContent || '0.0%').trim();
     let iblSubText = 'Kohort 18–23 bln dalam wilayah';
@@ -16456,7 +16447,6 @@ window.BIAS_V2 = (function () {
     if (iblSubEl) iblSubEl.textContent = iblSubText;
     if (iblBarEl) iblBarEl.style.width = `${Math.min(100, Math.max(0, iblNum))}%`;
 
-    // D. BIAS dari #containerCapaianBIAS
     let biasSasTotal = 0;
     let biasKumTotal = 0;
     document.querySelectorAll('#containerCapaianBIAS tbody tr').forEach(tr => {
@@ -16475,7 +16465,6 @@ window.BIAS_V2 = (function () {
     if (biasBarEl) biasBarEl.style.width = `${Math.min(100, Math.max(0, parseFloat(biasPct)))}%`;
   }
 
-  // Pantau perubahan DOM hasil render tabel & badge secara otomatis
   document.addEventListener('DOMContentLoaded', () => {
     const observeTargets = [
       { ids: ['panel_bayi_container', 'panel_berkesinambungan_container', 'panel_baduta_container', 'panel_dewasa_container', 'badgeCatchupCount1', 'badgeCatchupCount4'], fn: syncCatchupKpiCards },
@@ -16491,7 +16480,6 @@ window.BIAS_V2 = (function () {
       });
     });
 
-    // Jalankan sinkronisasi awal saat tab diklik
     document.querySelectorAll('.app-nav-tabs .tab').forEach(tab => {
       tab.addEventListener('click', () => {
         setTimeout(() => {
@@ -16506,15 +16494,12 @@ window.BIAS_V2 = (function () {
 </script>
 <!-- === AKHIR PATCH JS TAB 2 / BIAS V2 === -->
   <script>
-  // Sinkronisasi daftar desa & sekolah BIAS per faskes ke modul BIAS_V2
   window.reloadBiasMasterData = function(desaPosList, sekolahList) {
     if (window.BIAS_V2 && typeof window.BIAS_V2.reloadMasterData === 'function') {
       window.BIAS_V2.reloadMasterData(desaPosList, sekolahList);
     }
   };
-  // =========================================================================
-  // LOGIKA CLICK-TO-TOGGLE TABEL BIAS (KLIK MUNCUL, KLIK LAGI HILANG)
-  // =========================================================================
+
   window.closeAllBiasMonitoringTables = function() {
     const tblRiwayat = document.getElementById('bv2-table-riwayat');
     const tblKelengkapan = document.getElementById('bv2-table-kelengkapan');
@@ -16557,13 +16542,11 @@ window.BIAS_V2 = (function () {
 
     const isAlreadyOpen = !targetWrap.classList.contains('bv2-hidden');
 
-    // Jika sedang terbuka lalu diklik kembali -> tutup semua & hilangkan tabel
     if (isAlreadyOpen) {
       closeAllBiasMonitoringTables();
       return;
     }
 
-    // Jika tertutup -> pastikan data dirender oleh BIAS_V2 lalu tampilkan tabel yang diklik
     closeAllBiasMonitoringTables();
     if (window.BIAS_V2 && typeof window.BIAS_V2.switchTable === 'function') {
       window.BIAS_V2.switchTable(target);
@@ -16590,13 +16573,9 @@ window.BIAS_V2 = (function () {
     }, 60);
   };
 
-  // Pastikan saat BIAS_V2 selesai inisialisasi, kedua tabel tetap tertutup sampai diklik
   document.addEventListener('DOMContentLoaded', function() {
     setTimeout(closeAllBiasMonitoringTables, 150);
 
-    // =========================================================================
-    // TRACKING POSISI SCROLL REAL-TIME UNTUK TOMBOL FLOATING UP / DOWN
-    // =========================================================================
     const btnUp = document.getElementById('btnFloatScrollUp');
     const btnDown = document.getElementById('btnFloatScrollDown');
     const upLabel = document.getElementById('scrollUpPctLabel');
@@ -17218,10 +17197,8 @@ import {
 (function() {
   'use strict';
 
-  // Nomor WhatsApp Admin SaaS
   const ADMIN_WA_NUMBER = '6281549177303';
   const ADMIN_WA_BACKUP = '081234566837';
-  // ID Faskes Utama Pemilik Sistem (Khusus pkm_melata)
   const OWNER_FASKES_IDS = ['pkm_melata', 'puskesmas_melata'];
 
   function esc(str) {
@@ -17248,7 +17225,6 @@ import {
     return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
   }
 
-  // Adapter Firestore v10 Modular terhubung langsung ke instance database utama
   const WL_DB = {
     getInstance() {
       if (window.db) return window.db;
@@ -17260,7 +17236,7 @@ import {
     },
     async getDocData(colName, docId) {
       const db = this.getInstance();
-      if (!db) return null;
+      if (!db || !docId) return null;
       const snap = await getDoc(doc(db, colName, docId));
       return snap.exists() ? { id: snap.id, ...snap.data() } : null;
     },
@@ -17366,7 +17342,7 @@ import {
 
       const resolvedId = rawId || slugifyFaskes(rawName);
       const savedProfile = JSON.parse(localStorage.getItem(this.getProfileStorageKey(resolvedId)) || 'null');
-      const isOwner = OWNER_FASKES_IDS.includes(resolvedId.toLowerCase()); rawName.toLowerCase().includes('melata');
+      const isOwner = OWNER_FASKES_IDS.includes(resolvedId.toLowerCase()) || rawName.toLowerCase().includes('melata');
 
       this.state = {
         faskesId: resolvedId,
@@ -17398,7 +17374,7 @@ import {
         || window.currentUserRole
         || (typeof activeUserRole !== 'undefined' && activeUserRole)
         || (typeof currentUserRole !== 'undefined' && currentUserRole)
-        || localStorage.getItem('pkm_app_role')
+        || localStorage.getItem('pkm_active_role')
         || localStorage.getItem('pkm_user_role')
         || ''
       ).toLowerCase();
@@ -17421,7 +17397,12 @@ import {
 
     async syncFromFirestore() {
       this.detectFaskesIdentity();
-      const targetFId = this.state.faskesId;
+      const targetFId = String(this.state.faskesId || '').trim();
+      if (!targetFId) {
+        this.applyWhiteLabelBranding();
+        this.renderDock();
+        return;
+      }
       const cacheKey = this.getProfileStorageKey(targetFId);
       try {
         const docData = await WL_DB.getDocData('faskes_subscriptions', targetFId);
@@ -17850,7 +17831,6 @@ import {
     installFeatureGuards() {
       const self = this;
 
-      // 1. Bungkus fungsi global cetak & ekspor Excel
       const guardedFns = [
         'downloadExcelFiltered',
         'exportBiasKumulatifExcel',
@@ -17893,7 +17873,6 @@ import {
         window.ModulCetakLabelQR.cetak = wrappedCetak;
       }
 
-      // 2. Pencegat klik tombol (Capture phase) untuk tombol Cetak Sertifikat, Label QR, & Excel
       document.addEventListener('click', function(e) {
         if (self.canUsePremiumFeatures()) return;
         const targetBtn = e.target.closest('button, a');
@@ -17929,20 +17908,10 @@ import {
   };
 
   document.addEventListener('DOMContentLoaded', function() {
-    let lastRoleSig = '';
     setTimeout(async function() {
       await window.WL_Sub.syncFromFirestore();
       await window.WL_Sub.loadAnnouncement();
       window.WL_Sub.installFeatureGuards();
-      lastRoleSig = `${localStorage.getItem('pkm_app_role') || ''}|${localStorage.getItem('pkm_active_faskes_name') || ''}`;
-
-      setInterval(() => {
-        const curSig = `${localStorage.getItem('pkm_app_role') || ''}|${localStorage.getItem('pkm_active_faskes_name') || ''}`;
-        if (curSig !== lastRoleSig) {
-          lastRoleSig = curSig;
-          window.WL_Sub.syncFromFirestore();
-        }
-      }, 2000);
     }, 900);
   });
 })();
@@ -17950,7 +17919,7 @@ import {
 <!-- === AKHIR MODUL WHITE-LABEL SUBSCRIPTION === -->
 <script>
 (function() {
-  // 1. Sinkronisasi status voucher & lisensi ketat berdasarkan faskes_id pengguna yang login
+  // 1. Satu-satunya pemantau sesi (menggantikan setInterval ganda di WL_Sub)
   if (window.WL_Sub) {
     window.WL_Sub.orderViaWhatsapp = function() {
       const msg = encodeURIComponent(
@@ -17967,7 +17936,7 @@ import {
       const fIdNow = (typeof getP4FaskesId === 'function')
         ? getP4FaskesId()
         : (localStorage.getItem('pkm_active_faskes_id') || '');
-      const roleNow = localStorage.getItem('pkm_app_role') || '';
+      const roleNow = localStorage.getItem('pkm_active_role') || '';
       const userNow = (typeof activePetugasName !== 'undefined' && activePetugasName)
         ? activePetugasName
         : (localStorage.getItem('pkm_app_username') || '');
@@ -17983,5 +17952,226 @@ import {
   }
 })();
 </script>
+<!-- =========================================================================
+     GABUNGAN LENGKAP PATCH IMUNKU (PART 4_2_FIXED_3 + 3 UPGRADE)
+     1. Print Engine Web + RawBT Thermal (Otomatis di semua tombol Cetak Label)
+     2. Optimasi PWA + Bottom Navigation Tab (Ramah Jempol Layar HP)
+     3. Helper Keamanan Sisi Klien (Sanitasi & Guard Tambahan)
+     Cara Pakai: Tempelkan seluruh blok ini tepat SEBELUM tag </body> pada file utama Anda.
+     ========================================================================= -->
+
+<!-- === PATCH 1: PRINT ENGINE WEB + RAWBT THERMAL === -->
+<script>
+(function() {
+  window.ImunkuPrint = {
+    getUkuran() {
+      return (window.ModulCetakLabelQR && typeof window.ModulCetakLabelQR.getUkuran === 'function')
+        ? window.ModulCetakLabelQR.getUkuran()
+        : (localStorage.getItem('pref_ukuran_label_qr') || '50x30');
+    },
+
+    buildEscPosLabel(data) {
+      const faskes = String(window.activeFaskesName || 'PUSKESMAS').toUpperCase().slice(0, 28);
+      const nama = String(data.nama_anak || '-').toUpperCase().slice(0, 26);
+      const tgl = String(data.tgl_lahir || '-');
+      const ibu = String(data.nama_ibu || '-').slice(0, 24);
+      const desa = String(data.desa || '-').slice(0, 20);
+      const shortId = (typeof window.getOrCreateShortId === 'function')
+        ? window.getOrCreateShortId(data)
+        : String(data.short_id || data.id || '-').slice(0, 8);
+      const qrUrl = (typeof window.buildCompactChildQrUrl === 'function')
+        ? window.buildCompactChildQrUrl(data)
+        : (window.location.origin + window.location.pathname + '?q=' + encodeURIComponent(shortId));
+
+      const ESC = '\x1B';
+      const GS  = '\x1D';
+      const alignCenter = ESC + 'a\x01';
+      const boldOn  = ESC + 'E\x01';
+      const boldOff = ESC + 'E\x00';
+      const fontSmall = ESC + 'M\x01';
+      const fontNormal = ESC + 'M\x00';
+
+      const storeLen = qrUrl.length + 3;
+      const pL = String.fromCharCode(storeLen % 256);
+      const pH = String.fromCharCode(Math.floor(storeLen / 256));
+      const qrCmd =
+        GS + '(k\x04\x00\x31\x41\x32\x00' +
+        GS + '(k\x03\x00\x31\x43\x05' +
+        GS + '(k\x03\x00\x31\x45\x30' +
+        GS + '(k' + pL + pH + '\x31\x50\x30' + qrUrl +
+        GS + '(k\x03\x00\x31\x51\x30';
+
+      return (
+        ESC + '@' +
+        alignCenter +
+        boldOn + faskes + '\n' + boldOff +
+        fontNormal + boldOn + nama + '\n' + boldOff +
+        fontSmall +
+        `Lahir: ${tgl} | ID: ${shortId}\n` +
+        `Ortu: ${ibu} (${desa})\n` +
+        qrCmd + '\n' +
+        fontSmall + `Scan untuk Riwayat Imunisasi\n\n\n`
+      );
+    },
+
+    printViaRawBT(data) {
+      if (window.WL_Sub && !window.WL_Sub.canUsePremiumFeatures()) {
+        window.WL_Sub.openPaywallModal(false);
+        return;
+      }
+      try {
+        const rawBytes = this.buildEscPosLabel(data);
+        const b64 = btoa(unescape(encodeURIComponent(rawBytes)));
+        window.location.href = 'rawbt:base64,' + b64;
+      } catch (e) {
+        alert('Gagal membuka RawBT: ' + e.message + '\nPastikan aplikasi RawBT sudah terpasang di HP.');
+      }
+    },
+
+    printWeb(data) {
+      if (window.WL_Sub && !window.WL_Sub.canUsePremiumFeatures()) {
+        window.WL_Sub.openPaywallModal(false);
+        return;
+      }
+      if (typeof window.cetakLabelQrSasaran === 'function') {
+        window.cetakLabelQrSasaran(data);
+      } else if (window.ModulCetakLabelQR && typeof window.ModulCetakLabelQR.cetak === 'function') {
+        window.ModulCetakLabelQR.cetak(data);
+      } else {
+        window.print();
+      }
+    }
+  };
+
+  const observer = new MutationObserver(() => {
+    const modalBtn = document.getElementById('btnModalCetakLabelThermal');
+    if (modalBtn && !document.getElementById('btnModalCetakRawBT')) {
+      const btnRaw = document.createElement('button');
+      btnRaw.type = 'button';
+      btnRaw.id = 'btnModalCetakRawBT';
+      btnRaw.className = 'btn btn-primary';
+      btnRaw.style.cssText = 'padding:8px 14px; font-size:0.85rem; display:inline-flex; align-items:center; gap:6px; background:#0F172A;';
+      btnRaw.innerHTML = '<i class="fas fa-bluetooth-b"></i> RawBT HP';
+      btnRaw.onclick = () => {
+        if (window.currentQrChildData) window.ImunkuPrint.printViaRawBT(window.currentQrChildData);
+      };
+      modalBtn.parentNode.insertBefore(btnRaw, modalBtn.nextSibling);
+    }
+
+    const quickBtn = document.getElementById('btnPrintShortIdLabel');
+    if (quickBtn && !document.getElementById('btnPrintShortIdRawBT')) {
+      const btnRawQ = document.createElement('button');
+      btnRawQ.type = 'button';
+      btnRawQ.id = 'btnPrintShortIdRawBT';
+      btnRawQ.style.cssText = 'background:#0F172A;color:#fff;border:none;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;';
+      btnRawQ.innerHTML = '<i class="fas fa-bluetooth-b"></i> RawBT';
+      btnRawQ.onclick = () => {
+        const val = document.querySelector('input')?.value || '';
+        const found = window.findChildOfflineOrMemory ? window.findChildOfflineOrMemory(val) : null;
+        if (found) window.ImunkuPrint.printViaRawBT(found);
+        else alert('Pilih data anak terlebih dahulu.');
+      };
+      quickBtn.parentNode.insertBefore(btnRawQ, quickBtn.nextSibling);
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+})();
+</script>
+<!-- === AKHIR PATCH 1 === -->
+
+<!-- === PATCH 2: BOTTOM NAV TAB HP & OPTIMASI PWA === -->
+<style>
+  #mobileBottomNav {
+    display: none;
+  }
+
+  @media (max-width: 768px) {
+    body {
+      padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+    #wlSubStatusDock {
+      bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+      left: 10px !important;
+      font-size: 11px !important;
+      padding: 6px 10px !important;
+    }
+    #btnFloatScrollUp, #btnFloatScrollDown {
+      bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+
+    #mobileBottomNav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 9980;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      height: calc(62px + env(safe-area-inset-bottom, 0px));
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(10px);
+      border-top: 1px solid #E2E8F0;
+      box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+    }
+    .mbn-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      border: none;
+      background: transparent;
+      color: #64748B;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 4px 2px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .mbn-btn i {
+      font-size: 17px;
+      transition: transform 0.15s ease;
+    }
+    .mbn-btn.active {
+      color: #002B5B;
+    }
+    .mbn-btn.active i {
+      transform: translateY(-1px) scale(1.08);
+      color: #0D9488;
+    }
+  }
+</style>
+
+<nav id="mobileBottomNav" aria-label="Navigasi Bawah HP">
+  <button type="button" class="mbn-btn active" onclick="switchMobileNav(0, this)">
+    <i class="fas fa-syringe"></i><span>Input</span>
+  </button>
+  <button type="button" class="mbn-btn" onclick="switchMobileNav(1, this)">
+    <i class="fas fa-school"></i><span>BIAS</span>
+  </button>
+  <button type="button" class="mbn-btn" onclick="switchMobileNav(2, this)">
+    <i class="fas fa-person-running"></i><span>Catch Up</span>
+  </button>
+  <button type="button" class="mbn-btn" onclick="switchMobileNav(3, this)">
+    <i class="fas fa-table"></i><span>Kumulatif</span>
+  </button>
+  <button type="button" class="mbn-btn" onclick="switchMobileNav(4, this)">
+    <i class="fas fa-chart-pie"></i><span>Capaian</span>
+  </button>
+</nav>
+
+<script>
+  window.switchMobileNav = function(tabIndex, btnEl) {
+    document.querySelectorAll('#mobileBottomNav .mbn-btn').forEach(b => b.classList.remove('active'));
+    if (btnEl) btnEl.classList.add('active');
+    const desktopTabs = document.querySelectorAll('.app-nav-tabs .tab');
+    if (desktopTabs[tabIndex]) {
+      desktopTabs[tabIndex].click();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+</script>
+<!-- === AKHIR PATCH 2 === -->
 </body>
 </html>
