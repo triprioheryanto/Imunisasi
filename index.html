@@ -5690,6 +5690,26 @@
       getDoc,
       arrayUnion
     } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import {
+      getFirestore,
+      initializeFirestore,
+      persistentLocalCache,
+      persistentMultipleTabManager,
+      collection,
+      addDoc,
+      getDocs,
+      deleteDoc,
+      doc,
+      setDoc,
+      getDoc,
+      arrayUnion
+    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import {
+      getAuth,
+      signInWithEmailAndPassword,
+      signOut
+    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAAyGTFyAkfua9wazWH6FFkYYmnGFTEh4",
@@ -5701,6 +5721,24 @@
     };
 
     const app = initializeApp(firebaseConfig);
+
+    // === TAMBAHAN FIREBASE AUTH ===
+    const auth = getAuth(app);
+    window.fbAuth = auth;
+    window.fbSignInEmail = signInWithEmailAndPassword;
+    window.fbSignOut = signOut;
+    // ==============================
+
+    let db;
+    try {
+      db = initializeFirestore(app, {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager()
+        })
+      });
+    } catch (e) {
+      db = getFirestore(app);
+    }
     let db;
     try {
       db = initializeFirestore(app, {
@@ -8635,6 +8673,9 @@
       setInterval(() => {
         if (activePetugasName && !isPublicQrMode && !isPetugasSessionValid()) {
           clearPetugasSession();
+          if (window.fbAuth && window.fbAuth.currentUser && typeof window.fbSignOut === 'function') {
+            window.fbSignOut(window.fbAuth).catch(() => {});
+          }
           const errDiv = document.getElementById('loginError');
           if (errDiv) {
             errDiv.textContent = "⏱️ Sesi berakhir otomatis karena tidak ada aktivitas selama 30 menit. Silakan login kembali.";
@@ -8658,9 +8699,25 @@
             return;
           }
 
-          const isSuperadminMatch = usernameInput.toLowerCase() === AUTH_SUPERADMIN_USER &&
+          let isSuperadminMatch = usernameInput.toLowerCase() === AUTH_SUPERADMIN_USER &&
             passwordInput === AUTH_SUPERADMIN_PASS;
 
+          // === TAMBAHAN: Login Superadmin via Firebase Auth (Email/Password) ===
+          if (usernameInput.includes('@') && typeof window.fbSignInEmail === 'function') {
+            try {
+              const cred = await window.fbSignInEmail(window.fbAuth, usernameInput, passwordInput);
+              if (cred && cred.user && cred.user.uid === "imbioCAXnRUmVAEP5l7SKPEwvon1") {
+                isSuperadminMatch = true;
+                console.log("✅ Login Firebase Auth Superadmin berhasil! UID:", cred.user.uid);
+              }
+            } catch (authErr) {
+              console.warn("Firebase Auth gagal:", authErr.message);
+              errDiv.textContent = "❌ Email atau password Superadmin salah!";
+              errDiv.style.display = 'block';
+              return;
+            }
+          }
+          // =====================================================================
           const matchedRegistered = REGISTERED_USERS_LIST.find(u =>
             (u.username && u.username.toLowerCase() === usernameInput.toLowerCase()) ||
             (u.nama && u.nama.toLowerCase() === usernameInput.toLowerCase())
@@ -8788,6 +8845,9 @@
         capaianLoadedForPeriod = null;
 
         clearPetugasSession();
+        if (window.fbAuth && window.fbAuth.currentUser && typeof window.fbSignOut === 'function') {
+          window.fbSignOut(window.fbAuth).catch(() => {});
+        }
         document.getElementById('login_password').value = "";
         document.getElementById('loginError').style.display = 'none';
         document.getElementById('loginModal').style.display = 'flex';
