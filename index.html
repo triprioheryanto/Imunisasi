@@ -18220,5 +18220,197 @@ import {
   };
 </script>
 <!-- === AKHIR PATCH 2 === -->
+  <script>
+  // === PEMULIHAN FUNGSI PREVIEW & CETAK SERTIFIKAT A4 LANDSCAPE ===
+  (function () {
+    function getSelectedChildrenForCert() {
+      const globalList = window.cachedGlobalKohortData || [];
+      let ids = [];
+
+      // Cek beberapa kemungkinan nama penampung anak terpilih di kode Anda
+      if (window.selectedBatchQrIds instanceof Set) {
+        ids = Array.from(window.selectedBatchQrIds);
+      } else if (Array.isArray(window.selectedBatchQrIds)) {
+        ids = window.selectedBatchQrIds;
+      } else if (typeof window.getSelectedBatchQrChildren === 'function') {
+        const res = window.getSelectedBatchQrChildren();
+        if (Array.isArray(res) && res.length) return res;
+      }
+
+      if (ids.length > 0 && globalList.length > 0) {
+        return globalList.filter(c => ids.includes(c.id) || ids.includes(c.docId) || ids.includes(c.nik));
+      }
+
+      // Fallback: ambil dari checkbox yang sedang tercentang di tabel jika ada
+      const checkedBoxes = document.querySelectorAll('input[type="checkbox"].batch-qr-checkbox:checked, input[type="checkbox"][data-child-id]:checked');
+      if (checkedBoxes.length > 0 && globalList.length > 0) {
+        const domIds = Array.from(checkedBoxes).map(el => el.dataset.childId || el.value);
+        return globalList.filter(c => domIds.includes(c.id) || domIds.includes(c.docId) || domIds.includes(c.nik));
+      }
+
+      return [];
+    }
+
+    function formatTanggalIndo(tglStr) {
+      if (!tglStr) return '-';
+      const d = new Date(tglStr);
+      if (isNaN(d.getTime())) return tglStr;
+      return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+    }
+
+    window.openBatchCertificatePreview = function () {
+      const area = document.getElementById('certificatePrintArea');
+      const wrapper = document.getElementById('certPreviewWrapper');
+      const badge = document.getElementById('certPreviewCountBadge');
+
+      if (!area || !wrapper) {
+        alert('Elemen area sertifikat (#certificatePrintArea / #certPreviewWrapper) tidak ditemukan.');
+        return;
+      }
+
+      const selectedChildren = getSelectedChildrenForCert();
+      if (!selectedChildren.length) {
+        alert('Silakan pilih minimal 1 anak terlebih dahulu pada daftar Kartu QR.');
+        return;
+      }
+
+      // Ambil identitas & aset White-Label jika tersedia di halaman
+      const wl = window.activeWhiteLabelConfig || window.WHITE_LABEL_CONFIG || {};
+      const faskesName = wl.faskesName || wl.namaFaskes || 'Puskesmas';
+      const dinkesName = wl.dinkesName || wl.namaDinkes || 'Dinas Kesehatan';
+      const kapusName = wl.kapusName || wl.namaKapus || 'Kepala Puskesmas';
+      const kapusNip = wl.kapusNip || wl.nipKapus || '';
+      const pengelolaName = wl.pengelolaName || wl.namaPengelola || 'Pengelola Program Imunisasi';
+      const logoKiri = wl.logo_kiri || wl.logoKiri || '';
+      const logoKanan = wl.logo_kanan || wl.logoKanan || '';
+      const ttdImg = wl.ttd || wl.tandaTangan || '';
+      const stempelImg = wl.stempel || '';
+
+      const todayStr = new Date().toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+      });
+
+      wrapper.innerHTML = selectedChildren.map((child) => {
+        const namaAnak = child.nama || child.nama_anak || child.namaBayi || '-';
+        const namaOrtu = child.nama_ortu || child.namaOrangTua || child.ortu || child.nama_ibu || '-';
+        const tglLahir = formatTanggalIndo(child.tgl_lahir || child.tanggal_lahir || child.tglLahir);
+        const nik = child.nik || child.id_anak || '-';
+        const desa = child.desa || child.wilayah || '-';
+
+        return `
+          <div class="cert-page" style="
+            width: 277mm;
+            min-height: 185mm;
+            margin: 0 auto 20px auto;
+            padding: 14mm 18mm;
+            background: #FFFFFF;
+            border: 8px double #0F766E;
+            border-radius: 6px;
+            box-sizing: border-box;
+            page-break-after: always;
+            position: relative;
+            font-family: Georgia, 'Times New Roman', serif;
+            color: #1E293B;
+          ">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #0F766E; padding-bottom:10px; margin-bottom:18px;">
+              <div style="width:70px; height:70px; display:flex; align-items:center; justify-content:center;">
+                ${logoKiri ? `<img src="${logoKiri}" alt="Logo Kiri" style="max-width:68px; max-height:68px; object-fit:contain;">` : ''}
+              </div>
+              <div style="text-align:center; flex:1; padding:0 12px;">
+                <div style="font-size:13px; letter-spacing:1.5px; text-transform:uppercase; color:#475569; font-weight:bold;">${dinkesName}</div>
+                <div style="font-size:20px; font-weight:bold; color:#0F766E; text-transform:uppercase; margin:2px 0;">${faskesName}</div>
+                <div style="font-size:11px; color:#64748B;">Program Imunisasi Nasional</div>
+              </div>
+              <div style="width:70px; height:70px; display:flex; align-items:center; justify-content:center;">
+                ${logoKanan ? `<img src="${logoKanan}" alt="Logo Kanan" style="max-width:68px; max-height:68px; object-fit:contain;">` : ''}
+              </div>
+            </div>
+
+            <div style="text-align:center; margin-bottom:18px;">
+              <div style="font-size:28px; font-weight:bold; letter-spacing:3px; color:#B45309; text-transform:uppercase;">Sertifikat Imunisasi</div>
+              <div style="font-size:13px; color:#475569; margin-top:4px;">Diberikan sebagai bukti pelayanan imunisasi kepada:</div>
+            </div>
+
+            <div style="text-align:center; margin:16px 0 20px 0;">
+              <div style="font-size:26px; font-weight:bold; color:#0F172A; border-bottom:1.5px solid #CBD5E1; display:inline-block; padding:0 28px 6px 28px;">${namaAnak}</div>
+              <div style="font-size:13px; color:#334155; margin-top:10px; line-height:1.7;">
+                <div><strong>NIK:</strong> ${nik} &nbsp;|&nbsp; <strong>Tanggal Lahir:</strong> ${tglLahir}</div>
+                <div><strong>Nama Orang Tua:</strong> ${namaOrtu} &nbsp;|&nbsp; <strong>Wilayah/Desa:</strong> ${desa}</div>
+              </div>
+            </div>
+
+            <div style="text-align:center; font-size:13px; color:#334155; max-width:85%; margin:0 auto 24px auto; line-height:1.6;">
+              Telah terdaftar dan mendapatkan pelayanan imunisasi sesuai dengan catatan kohort imunisasi pada <strong>${faskesName}</strong>.
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:flex-end; margin-top:26px; padding:0 20px;">
+              <div style="text-align:center; width:220px;">
+                <div style="font-size:12px; color:#475569;">Mengetahui,</div>
+                <div style="font-size:12px; font-weight:bold; margin-bottom:44px;">Kepala ${faskesName}</div>
+                <div style="font-size:12px; font-weight:bold; text-decoration:underline;">${kapusName}</div>
+                ${kapusNip ? `<div style="font-size:11px; color:#64748B;">NIP. ${kapusNip}</div>` : ''}
+              </div>
+              <div style="text-align:center; width:240px; position:relative;">
+                <div style="font-size:12px; color:#475569;">${todayStr}</div>
+                <div style="font-size:12px; font-weight:bold; margin-bottom:6px;">Pengelola Program Imunisasi</div>
+                <div style="height:46px; display:flex; align-items:center; justify-content:center; position:relative;">
+                  ${stempelImg ? `<img src="${stempelImg}" alt="Stempel" style="max-height:54px; opacity:0.8; position:absolute; left:18px; top:-6px;">` : ''}
+                  ${ttdImg ? `<img src="${ttdImg}" alt="TTD" style="max-height:46px; position:relative; z-index:2;">` : ''}
+                </div>
+                <div style="font-size:12px; font-weight:bold; text-decoration:underline;">${pengelolaName}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      if (badge) badge.textContent = `${selectedChildren.length} Anak`;
+      area.style.display = 'block';
+      area.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
+    window.printCertificateNow = function () {
+      const area = document.getElementById('certificatePrintArea');
+      if (!area || area.style.display === 'none') {
+        alert('Buka preview sertifikat terlebih dahulu.');
+        return;
+      }
+
+      // Tambahkan rule CSS @page A4 landscape khusus saat mencetak sertifikat
+      let styleTag = document.getElementById('dynamicCertPrintStyle');
+      if (!styleTag) {
+        styleTag = document.createElement('style');
+        styleTag.id = 'dynamicCertPrintStyle';
+        document.head.appendChild(styleTag);
+      }
+      styleTag.textContent = `
+        @media print {
+          @page { size: A4 landscape; margin: 8mm; }
+          body * { visibility: hidden !important; }
+          #certificatePrintArea, #certificatePrintArea #certPreviewWrapper, #certificatePrintArea #certPreviewWrapper * {
+            visibility: visible !important;
+          }
+          #certificatePrintArea .no-print { display: none !important; }
+          #certificatePrintArea {
+            position: absolute !important;
+            left: 0 !important;
+            top: 0 !important;
+            width: 100% !important;
+            display: block !important;
+          }
+          .cert-page {
+            margin: 0 auto !important;
+            box-shadow: none !important;
+            page-break-after: always !important;
+          }
+        }
+      `;
+
+      window.print();
+    };
+  })();
+</script>
 </body>
 </html>
