@@ -6071,7 +6071,17 @@
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
             // Gunakan PNG agar latar transparan logo, TTD, dan cap stempel tetap terjaga
-            resolve(canvas.toDataURL('image/png'));
+            let webpData = '';
+        try {
+          webpData = canvas.toDataURL('image/webp', 0.8);
+        } catch (e) {}
+
+        if (webpData && webpData.startsWith('data:image/webp')) {
+          resolve(webpData);
+        } else {
+          // Fallback otomatis ke PNG jika browser lama tidak mendukung WebP
+          resolve(canvas.toDataURL('image/png'));
+        }
           };
           img.onerror = () => reject(new Error('File gambar tidak dapat dibaca.'));
           img.src = ev.target.result;
