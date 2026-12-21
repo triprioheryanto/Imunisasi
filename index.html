@@ -5725,16 +5725,7 @@
     } catch (e) {
       db = getFirestore(app);
     }
-    let db;
-    try {
-      db = initializeFirestore(app, {
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager()
-        })
-      });
-    } catch (e) {
-      db = getFirestore(app);
-    }
+  
     window.app = app;
     window.db = db;
     const COL_KOHORT = "register_imunisasi";
