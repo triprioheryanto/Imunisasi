@@ -1671,9 +1671,10 @@
    PATCH RESPONSIF MOBILE: MENU ADMIN, SUPERADMIN & TAB NAVIGASI
    ========================================================================= */
 @media (max-width: 768px) {
-  /* 1. Navigasi Tab Utama agar nyaman digeser di HP */
-  .app-nav-tabs {
-    display: flex !important;
+  /* Sembunyikan tab menu atas di layar mobile, cukup gunakan tab bawah layar */
+  header.app-header .app-nav-tabs {
+    display: none !important;
+  }
     flex-wrap: nowrap !important;
     overflow-x: auto !important;
     -webkit-overflow-scrolling: touch;
