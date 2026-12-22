@@ -18161,8 +18161,9 @@ import {
       right: 0;
       bottom: 0;
       z-index: 9980;
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      display: flex;
+      align-items: stretch;
+      justify-content: space-around;
       height: calc(62px + env(safe-area-inset-bottom, 0px));
       padding-bottom: env(safe-area-inset-bottom, 0px);
       background: rgba(255, 255, 255, 0.96);
@@ -18171,6 +18172,8 @@ import {
       box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
     }
     .mbn-btn {
+      flex: 1 1 0;
+      min-width: 0;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -18179,11 +18182,12 @@ import {
       border: none;
       background: transparent;
       color: #64748B;
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 600;
       cursor: pointer;
       padding: 4px 2px;
       -webkit-tap-highlight-color: transparent;
+      white-space: nowrap;
     }
     .mbn-btn i {
       font-size: 17px;
@@ -18215,10 +18219,9 @@ import {
   <button type="button" class="mbn-btn" onclick="switchMobileNav(4, this)">
     <i class="fas fa-chart-pie"></i><span>Capaian</span>
   </button>
-  <button type="button" id="mobNavAdmin" class="mob-nav-item" onclick="if(typeof openAdminModal==='function'){openAdminModal();}else if(typeof switchTab==='function'){switchTab('admin');}" style="display:none;">
-  <span class="mob-nav-icon">⚙️</span>
-  <span class="mob-nav-label">Admin</span>
-</button>
+  <button type="button" id="mobNavAdmin" class="mbn-btn" onclick="switchMobileAdmin(this)" style="display:none;">
+    <i class="fas fa-user-shield"></i><span>Admin</span>
+  </button>
 </nav>
 
 <script>
@@ -18231,8 +18234,60 @@ import {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
-</script>
 
+  window.findDesktopAdminTab = function() {
+    const tabs = Array.from(document.querySelectorAll('.app-nav-tabs .tab'));
+    return tabs.find(t => /admin/i.test(t.textContent || '')) || null;
+  };
+
+  window.switchMobileAdmin = function(btnEl) {
+    document.querySelectorAll('#mobileBottomNav .mbn-btn').forEach(b => b.classList.remove('active'));
+    if (btnEl) btnEl.classList.add('active');
+
+    const adminTab = window.findDesktopAdminTab();
+    if (adminTab) {
+      adminTab.click();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (typeof openAdminModal === 'function') {
+      openAdminModal();
+    } else if (typeof WL_Sub !== 'undefined' && typeof WL_Sub.openSuperAdmin === 'function') {
+      WL_Sub.openSuperAdmin();
+    }
+  };
+
+  (function() {
+    function syncMobileAdminBtn() {
+      const btn = document.getElementById('mobNavAdmin');
+      if (!btn) return;
+
+      // 1. Ikuti visibilitas tab Admin di desktop (paling akurat)
+      const adminTab = window.findDesktopAdminTab();
+      let isAdminVisible = false;
+      if (adminTab) {
+        const st = window.getComputedStyle(adminTab);
+        isAdminVisible = (st.display !== 'none' && st.visibility !== 'hidden' && adminTab.offsetParent !== null);
+      }
+
+      // 2. Fallback cek role global / localStorage
+      if (!isAdminVisible) {
+        const role = String(
+          (window.currentUser && window.currentUser.role) ||
+          (window.WL_Sub && window.WL_Sub.role) ||
+          localStorage.getItem('userRole') ||
+          localStorage.getItem('role') ||
+          ''
+        ).toLowerCase();
+        isAdminVisible = (role === 'admin' || role === 'superadmin');
+      }
+
+      btn.style.display = isAdminVisible ? 'flex' : 'none';
+    }
+
+    document.addEventListener('DOMContentLoaded', syncMobileAdminBtn);
+    window.addEventListener('load', syncMobileAdminBtn);
+    setInterval(syncMobileAdminBtn, 1500);
+  })();
+</script>
 <script>
   // === PATCH SERTIFIKAT A4 LANDSCAPE (KLASIK 2 DESEMBER: DEPAN + BELAKANG) ===
   (function () {
