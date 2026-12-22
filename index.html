@@ -4973,15 +4973,23 @@
         <!-- RINGKASAN CHIP ANAK TERPILIH & TOMBOL CETAK -->
         <div id="batchQrSelectedChips" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:10px;"></div>
 
-        <div class="actions" style="justify-content:flex-start; margin-top:12px; gap:10px; flex-wrap:wrap;">
+        <div class="actions" style="justify-content:flex-start; margin-top:12px; gap:10px; flex-wrap:wrap; align-items:center;">
           <button type="button" class="btn btn-success" onclick="openBatchQrPrintPreview()" style="font-size:0.88rem; padding:11px 18px;">
-            <i class="fas fa-qrcode"></i> Preview &amp; Cetak Kartu QR Terpilih
+            <i class="fas fa-file-pdf"></i> Preview &amp; Cetak PDF / USB (A4/F4)
           </button>
+
+          <button type="button" class="btn btn-primary" onclick="printBatchQrViaWebBluetooth()" style="font-size:0.88rem; padding:11px 18px; background:#0284C7; border-color:#0284C7;">
+            <i class="fab fa-bluetooth-b"></i> Cetak Label via Bluetooth Web
+          </button>
+
+          <button type="button" class="btn btn-secondary" onclick="printBatchQrViaRawBT()" style="font-size:0.88rem; padding:11px 18px; background:#0F766E; border-color:#0F766E; color:#FFFFFF;">
+            <i class="fas fa-print"></i> Cetak Label via RawBT (Android)
+          </button>
+
           <button type="button" class="btn btn-warning" onclick="openBatchCertificatePreview()" style="font-size:0.88rem; padding:11px 18px;">
             <i class="fas fa-award"></i> Preview &amp; Cetak Sertifikat Terpilih (A4)
           </button>
         </div>
-      </div>
 
       <!-- AREA PRINTER SERTIFIKAT A4 LANDSCAPE -->
       <div id="certificatePrintArea" style="display:none; margin-bottom:30px;">
@@ -18521,3 +18529,154 @@ import {
     };
   })();
 </script>
+<script>
+  // === JALUR CETAK LABEL QR: WEB BLUETOOTH & RAWBT (ANDROID) ===
+  (function () {
+    // Ambil daftar anak terpilih dari chip #batchQrSelectedChips atau cache
+    function getSelectedQrLabels() {
+      const globalList = window.cachedGlobalKohortData || [];
+      const chipContainer = document.getElementById('batchQrSelectedChips');
+      if (!chipContainer) return [];
+
+      const chips = Array.from(chipContainer.children).filter(el => el.textContent.trim().length > 0);
+      return chips.map((chip) => {
+        const rawText = chip.textContent.replace(/[×x✕]\s*$/i, '').trim();
+        const match = rawText.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+        const namaChip = (match ? match[1] : rawText).trim();
+        const desaChip = (match ? match[2] : '').trim();
+
+        const found = globalList.find(c =>
+          (c.nama || c.nama_anak || c.namaBayi || '').trim().toLowerCase() === namaChip.toLowerCase()
+        );
+
+        return found || { nama: namaChip, desa: desaChip, nik: '-' };
+      });
+    }
+
+    // Susun perintah ESC/POS sederhana (teks label + QR native ESC/POS)
+    function buildEscPosBytes(labels) {
+      const encoder = new TextEncoder();
+      const chunks = [];
+      const push = (arr) => chunks.push(new Uint8Array(arr));
+      const text = (str) => chunks.push(encoder.encode(str));
+
+      // Initialize printer
+      push([0x1B, 0x40]);
+
+      labels.forEach((child) => {
+        const nama = (child.nama || child.nama_anak || child.namaBayi || '-').toUpperCase();
+        const desa = child.desa || child.wilayah || '-';
+        const qrData = String(child.id || child.docId || child.nik || nama);
+        const qrBytes = encoder.encode(qrData);
+        const pLen = qrBytes.length + 3;
+        const pL = pLen & 0xFF;
+        const pH = (pLen >> 8) & 0xFF;
+
+        // Center align
+        push([0x1B, 0x61, 0x01]);
+        // Bold ON + Nama
+        push([0x1B, 0x45, 0x01]);
+        text(`${nama}\n`);
+        push([0x1B, 0x45, 0x00]);
+        text(`${desa}\n`);
+
+        // QR Code Model 2 (ESC/POS)
+        push([0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00]); // model
+        push([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x05]);       // module size
+        push([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31]);       // error correction M
+        push([0x1D, 0x28, 0x6B, pL, pH, 0x31, 0x50, 0x30]);           // store data
+        chunks.push(qrBytes);
+        push([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30]);       // print QR
+
+        text(`\n--------------------\n\n`);
+      });
+
+      const totalLen = chunks.reduce((sum, c) => sum + c.length, 0);
+      const out = new Uint8Array(totalLen);
+      let offset = 0;
+      chunks.forEach((c) => {
+        out.set(c, offset);
+        offset += c.length;
+      });
+      return out;
+    }
+
+    function uint8ToBase64(bytes) {
+      let binary = '';
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binary);
+    }
+
+    // 1. WEB BLUETOOTH API (Langsung dari Chrome Android/Desktop via HTTPS)
+    window.printBatchQrViaWebBluetooth = async function () {
+      const labels = getSelectedQrLabels();
+      if (!labels.length) {
+        alert('Silakan pilih minimal 1 anak terlebih dahulu pada daftar Kartu QR.');
+        return;
+      }
+
+      if (!navigator.bluetooth) {
+        alert('Browser ini tidak mendukung Web Bluetooth. Gunakan Google Chrome di Android/Desktop atau pilih jalur RawBT.');
+        return;
+      }
+
+      try {
+        const device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: [
+            '000018f0-0000-1000-8000-00805f9b34fb',
+            '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+            'e7810a71-73ae-499d-8c15-faa9aef0c3f2'
+          ]
+        });
+
+        const server = await device.gatt.connect();
+        const services = await server.getPrimaryServices();
+        let writeChar = null;
+
+        for (const svc of services) {
+          const chars = await svc.getCharacteristics();
+          writeChar = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
+          if (writeChar) break;
+        }
+
+        if (!writeChar) {
+          throw new Error('Karakteristik tulis Bluetooth tidak ditemukan pada printer ini.');
+        }
+
+        const data = buildEscPosBytes(labels);
+        const chunkSize = 100;
+        for (let i = 0; i < data.length; i += chunkSize) {
+          const slice = data.slice(i, i + chunkSize);
+          if (writeChar.properties.writeWithoutResponse) {
+            await writeChar.writeValueWithoutResponse(slice);
+          } else {
+            await writeChar.writeValue(slice);
+          }
+        }
+
+        alert(`Berhasil mengirim ${labels.length} label QR ke printer Bluetooth.`);
+      } catch (err) {
+        if (err && err.name === 'NotFoundError') return; // user menutup pop-up pilih perangkat
+        alert('Gagal mencetak via Bluetooth Web: ' + (err.message || err));
+      }
+    };
+
+    // 2. RAWBT (Android Intent)
+    window.printBatchQrViaRawBT = function () {
+      const labels = getSelectedQrLabels();
+      if (!labels.length) {
+        alert('Silakan pilih minimal 1 anak terlebih dahulu pada daftar Kartu QR.');
+        return;
+      }
+
+      const data = buildEscPosBytes(labels);
+      const b64 = uint8ToBase64(data);
+      window.location.href = `rawbt:base64,${b64}`;
+    };
+  })();
+</script>
+</body>
+</html>
