@@ -18215,6 +18215,10 @@ import {
   <button type="button" class="mbn-btn" onclick="switchMobileNav(4, this)">
     <i class="fas fa-chart-pie"></i><span>Capaian</span>
   </button>
+  <button type="button" id="mobNavAdmin" class="mob-nav-item" onclick="if(typeof openAdminModal==='function'){openAdminModal();}else if(typeof switchTab==='function'){switchTab('admin');}" style="display:none;">
+  <span class="mob-nav-icon">⚙️</span>
+  <span class="mob-nav-label">Admin</span>
+</button>
 </nav>
 
 <script>
