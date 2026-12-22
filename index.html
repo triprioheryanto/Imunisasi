@@ -18229,9 +18229,17 @@ import {
 </script>
 
 <script>
-  // === PEMULIHAN FUNGSI PREVIEW & CETAK SERTIFIKAT A4 LANDSCAPE (SESUAI CSS ASLI) ===
+  // === PATCH SERTIFIKAT A4 LANDSCAPE (KLASIK 2 DESEMBER: DEPAN + BELAKANG) ===
   (function () {
     function getSelectedChildrenForCert() {
+      // Prioritas 1: Map bawaan dari versi 2 Desember
+      if (typeof selectedBatchQrMap !== 'undefined' && selectedBatchQrMap instanceof Map && selectedBatchQrMap.size > 0) {
+        return Array.from(selectedBatchQrMap.values());
+      }
+      if (window.selectedBatchQrMap instanceof Map && window.selectedBatchQrMap.size > 0) {
+        return Array.from(window.selectedBatchQrMap.values());
+      }
+
       const globalList = window.cachedGlobalKohortData || [];
       let ids = [];
 
@@ -18273,9 +18281,9 @@ import {
             if (found) return found;
 
             return {
-              nama: namaChip,
+              nama_anak: namaChip,
               desa: desaChip,
-              nama_ortu: '-',
+              nama_ibu: '-',
               tgl_lahir: '-',
               nik: '-'
             };
@@ -18309,36 +18317,39 @@ import {
         return;
       }
 
-      const wl = window.activeWhiteLabelConfig || window.WHITE_LABEL_CONFIG || {};
-      const faskesName = wl.faskesName || wl.namaFaskes || 'UPTD PUSKESMAS';
-      const dinkesName = wl.dinkesName || wl.namaDinkes || 'DINAS KESEHATAN';
-      const alamat = wl.alamat || wl.alamatFaskes || '';
-      const kapusName = wl.kapusName || wl.namaKapus || 'Kepala Puskesmas';
-      const kapusNip = wl.kapusNip || wl.nipKapus || '-';
-      const pengelolaName = wl.pengelolaName || wl.namaPengelola || 'Pengelola Program Imunisasi';
-      const pengelolaNip = wl.pengelolaNip || wl.nipPengelola || '-';
-      const logoKiri = wl.logo_kiri || wl.logoKiri || '';
-      const logoKanan = wl.logo_kanan || wl.logoKanan || '';
-      const ttdImg = wl.ttd || wl.tandaTangan || '';
-      const stempelImg = wl.stempel || '';
+      // Identitas klasik Puskesmas Melata (tidak bergantung pada White-Label Pro yang rusak)
+      const faskesName = (typeof getScopedFaskesName === 'function' ? getScopedFaskesName() : 'Puskesmas Melata');
+      const now = new Date();
+      const bulanRomawi = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][now.getMonth()];
+      const todayStr = now.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+      const tahun = now.getFullYear();
 
-      const todayStr = new Date().toLocaleDateString('id-ID', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-      });
-
-      const tahun = new Date().getFullYear();
+      const antigenKeys = (typeof VAKSIN_ANAK_KEYS !== 'undefined' && Array.isArray(VAKSIN_ANAK_KEYS))
+        ? VAKSIN_ANAK_KEYS
+        : ['HB0', 'BCG', 'POLIO 1', 'DPT-HB-Hib 1', 'POLIO 2', 'PCV 1', 'ROTAVIRUS 1', 'DPT-HB-Hib 2', 'POLIO 3', 'PCV 2', 'ROTAVIRUS 2', 'DPT-HB-Hib 3', 'POLIO 4', 'IPV', 'ROTAVIRUS 3', 'CAMPAK/MR'];
 
       wrapper.innerHTML = selectedChildren.map((child, idx) => {
-        const namaAnak = child.nama || child.nama_anak || child.namaBayi || '-';
-        const namaOrtu = child.nama_ortu || child.namaOrangTua || child.ortu || child.nama_ibu || '-';
+        const namaAnak = String(child.nama_anak || child.nama || child.namaBayi || '-').toUpperCase();
+        const jk = child.jk === 'P' ? 'Perempuan' : (child.jk === 'L' ? 'Laki-Laki' : '-');
         const tglLahir = formatTanggalIndo(child.tgl_lahir || child.tanggal_lahir || child.tglLahir);
-        const nik = child.nik || child.id_anak || '-';
+        const namaIbu = child.nama_ibu || child.nama_ortu || child.namaOrangTua || child.ortu || '-';
         const desa = child.desa || child.wilayah || '-';
-        const noSertifikat = `No. 440 / ${String(idx + 1).padStart(3, '0')} / IMUN / ${tahun}`;
+        const alamat = child.alamat_rt || '';
+        const desaAlamat = alamat ? `Desa ${desa} (${alamat})` : `Desa ${desa}`;
+        const noUrut = String(idx + 1).padStart(3, '0');
+        const noSertifikat = `MM/IDL/${noUrut}/${bulanRomawi}/${tahun}`;
+
+        const rowsHtml = antigenKeys.map((vk, vIdx) => {
+          const fieldKey = `vaksin_${vk.replace(/[\s\(\)<>-]/g, '_')}`;
+          const tglVax = child[fieldKey] || (child.jenis_imunisasi === vk ? child.tanggal_pelayanan : '');
+          const status = (tglVax && tglVax !== '-')
+            ? `<strong style="color:#065F46;">Sudah (${tglVax})</strong>`
+            : '<span style="color:#94A3B8;">-</span>';
+          return `<tr><td style="text-align:center;">${vIdx + 1}</td><td>${vk}</td><td style="text-align:center;">${status}</td></tr>`;
+        }).join('');
 
         return `
+          <!-- HALAMAN 1: DEPAN SERTIFIKAT (A4 LANDSCAPE KLASIK) -->
           <div class="certificate-page-a4-landscape">
             <div class="cert-frame-outer">
               <div class="cert-frame-inner">
@@ -18347,86 +18358,70 @@ import {
                 <div class="cert-corner cert-corner-bl"></div>
                 <div class="cert-corner cert-corner-br"></div>
 
-                <!-- HEADER -->
                 <div class="cert-header-landscape">
-                  ${logoKiri ? `<img src="${logoKiri}" alt="Logo Kiri" style="max-height:58px; max-width:58px; object-fit:contain;">` : ''}
                   <div class="cert-header-text-box">
-                    <h3>${dinkesName}</h3>
-                    <h2>${faskesName}</h2>
-                    ${alamat ? `<p>${alamat}</p>` : `<p>Program Imunisasi Nasional</p>`}
+                    <h3>PEMERINTAH KABUPATEN LAMANDAU</h3>
+                    <h2>DINAS KESEHATAN — ${faskesName.toUpperCase()}</h2>
+                    <p>Jln. Tri Setya No. 01 Ds. Melata Kec. Menthobi Raya Kab. Lamandau, Kalimantan Tengah</p>
                   </div>
-                  ${logoKanan ? `<img src="${logoKanan}" alt="Logo Kanan" style="max-height:58px; max-width:58px; object-fit:contain;">` : ''}
                 </div>
 
-                <!-- JUDUL -->
                 <div class="cert-title-box">
                   <div class="cert-main-title">SERTIFIKAT IMUNISASI</div>
-                  <div class="cert-no-text">${noSertifikat}</div>
+                  <div class="cert-no-text">Nomor: ${noSertifikat}</div>
                 </div>
 
-                <!-- ISI DATA & KOTAK FOTO 4x6 -->
-                <div class="cert-body-content" style="display:flex; align-items:center; justify-content:space-between; gap:20px; padding:0 16px;">
-                  <div style="flex:1;">
-                    <p style="margin:0 0 8px 0; font-size:0.88rem; color:#334155;">Diberikan kepada:</p>
-                    <table class="cert-field-table">
-                      <tr>
-                        <td class="cert-field-label">Nama Lengkap Anak</td>
-                        <td style="width:14px;">:</td>
-                        <td class="cert-field-val" style="font-size:1.1rem;">${namaAnak}</td>
-                      </tr>
-                      <tr>
-                        <td class="cert-field-label">NIK</td>
-                        <td>:</td>
-                        <td class="cert-field-val">${nik}</td>
-                      </tr>
-                      <tr>
-                        <td class="cert-field-label">Tanggal Lahir</td>
-                        <td>:</td>
-                        <td class="cert-field-val">${tglLahir}</td>
-                      </tr>
-                      <tr>
-                        <td class="cert-field-label">Nama Orang Tua / Wali</td>
-                        <td>:</td>
-                        <td class="cert-field-val">${namaOrtu}</td>
-                      </tr>
-                      <tr>
-                        <td class="cert-field-label">Desa / Wilayah</td>
-                        <td>:</td>
-                        <td class="cert-field-val">${desa}</td>
-                      </tr>
-                    </table>
-                  </div>
-                  <div class="cert-photo-box-4x6">
-                    <span>PAS FOTO</span>
-                    <span>4 x 6</span>
-                  </div>
+                <div class="cert-body-content" style="display:flex; align-items:center; justify-content:space-between; gap:24px; padding:0 16px;">
+                  <table class="cert-field-table" style="flex:1;">
+                    <tr><td class="cert-field-label">Nama Lengkap Anak</td><td style="width:14px;">:</td><td class="cert-field-val" style="font-size:1.1rem;">${namaAnak}</td></tr>
+                    <tr><td class="cert-field-label">Jenis Kelamin</td><td>:</td><td class="cert-field-val">${jk}</td></tr>
+                    <tr><td class="cert-field-label">Tanggal Lahir</td><td>:</td><td class="cert-field-val">${tglLahir}</td></tr>
+                    <tr><td class="cert-field-label">Nama Orang Tua / Ibu</td><td>:</td><td class="cert-field-val">${namaIbu}</td></tr>
+                    <tr><td class="cert-field-label">Desa / Alamat</td><td>:</td><td class="cert-field-val">${desaAlamat}</td></tr>
+                  </table>
+                  <div class="cert-photo-box-4x6">PAS FOTO<br>4 x 6</div>
                 </div>
 
-                <!-- SLOGAN -->
-                <div class="cert-slogan">
-                  "Imunisasi Lengkap, Anak Sehat, Generasi Hebat"
-                </div>
+                <p style="text-align:center; font-size:0.86rem; color:#1E293B; margin:6px 24px; line-height:1.5;">
+                  Menyatakan bahwa anak tersebut di atas telah menyelesaikan seluruh rangkaian pelayanan imunisasi dan dinyatakan telah mendapatkan <strong>Imunisasi Dasar Lengkap (IDL)</strong> sesuai standar kesehatan nasional.
+                </p>
 
-                <!-- TANDA TANGAN -->
-                <div style="display:flex; justify-content:space-between; align-items:flex-end; padding:0 28px 6px 28px; position:relative; z-index:2; font-size:0.82rem;">
-                  <div style="text-align:center; width:220px;">
-                    <div>Mengetahui,</div>
-                    <div style="font-weight:800; margin-bottom:46px;">Kepala ${faskesName}</div>
-                    <div style="font-weight:800; text-decoration:underline; color:#002244;">${kapusName}</div>
-                    <div style="font-size:0.75rem; color:#475569;">NIP. ${kapusNip}</div>
+                <div class="cert-slogan">"ANAK SEHAT GENERASI KUAT"</div>
+
+                <div style="display:flex; justify-content:space-around; text-align:center; font-size:0.82rem; margin-top:6px;">
+                  <div style="min-width:200px;">
+                    <div>Koordinator Imunisasi</div>
+                    <div style="font-weight:800; margin-top:46px; text-decoration:underline;">Tri Prio Heryanto</div>
+                    <div>NIP. 19890313 201101 1 002</div>
                   </div>
-                  <div style="text-align:center; width:240px; position:relative;">
-                    <div>${todayStr}</div>
-                    <div style="font-weight:800; margin-bottom:6px;">Pengelola Program Imunisasi</div>
-                    <div style="height:46px; display:flex; align-items:center; justify-content:center; position:relative;">
-                      ${stempelImg ? `<img src="${stempelImg}" alt="Stempel" style="max-height:56px; opacity:0.82; position:absolute; left:18px; top:-8px;">` : ''}
-                      ${ttdImg ? `<img src="${ttdImg}" alt="TTD" style="max-height:46px; position:relative; z-index:2;">` : ''}
-                    </div>
-                    <div style="font-weight:800; text-decoration:underline; color:#002244;">${pengelolaName}</div>
-                    <div style="font-size:0.75rem; color:#475569;">NIP. ${pengelolaNip}</div>
+                  <div style="min-width:200px;">
+                    <div>Melata, ${todayStr}<br>Kepala ${faskesName}</div>
+                    <div style="font-weight:800; margin-top:32px; text-decoration:underline;">dr. Anang Argo Yuwono</div>
+                    <div>NIP. 19830521 201403 003</div>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
 
+          <!-- HALAMAN 2: BELAKANG (RIWAYAT ANTIGEN) -->
+          <div class="certificate-page-a4-landscape">
+            <div class="cert-frame-outer">
+              <div class="cert-frame-inner">
+                <div class="cert-title-box">
+                  <div class="cert-main-title" style="font-size:1.35rem; letter-spacing:3px;">RIWAYAT PEMBERIAN IMUNISASI</div>
+                  <div class="cert-no-text">Atas Nama: ${namaAnak} &bull; Tgl Lahir: ${tglLahir} &bull; Desa ${desa}</div>
+                </div>
+                <table class="cert-back-table">
+                  <thead>
+                    <tr>
+                      <th style="width:45px;">No</th>
+                      <th>Jenis Antigen / Vaksin</th>
+                      <th style="width:220px;">Status / Tanggal Pemberian</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rowsHtml}</tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -18438,7 +18433,7 @@ import {
       area.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
-    // === FUNGSI PREVIEW SERTIFIKAT SATUAN (1 ANAK DARI DAFTAR BATCH) ===
+    // === PREVIEW SERTIFIKAT SATUAN (1 ANAK DARI DAFTAR BATCH) ===
     window.previewSingleCertificateFromBatch = function (childIdOrName) {
       const globalList = window.cachedGlobalKohortData || [];
       let child = null;
@@ -18454,33 +18449,22 @@ import {
       }
 
       if (!child && childIdOrName) {
-        child = {
-          nama: String(childIdOrName),
-          desa: '-',
-          nama_ortu: '-',
-          tgl_lahir: '-',
-          nik: '-'
-        };
+        child = { nama_anak: String(childIdOrName), desa: '-', nama_ibu: '-', tgl_lahir: '-', nik: '-' };
       }
-
       if (!child) {
         alert('Data anak tidak ditemukan untuk preview sertifikat.');
         return;
       }
 
-      const origFn = window.openBatchCertificatePreview;
       const chipContainer = document.getElementById('batchQrSelectedChips');
       const oldChips = chipContainer ? chipContainer.innerHTML : '';
-
       if (chipContainer) {
         const desa = child.desa || child.wilayah || '';
-        const nama = child.nama || child.nama_anak || child.namaBayi || String(childIdOrName);
+        const nama = child.nama_anak || child.nama || child.namaBayi || String(childIdOrName);
         chipContainer.innerHTML = `<span>${nama}${desa ? ` (${desa})` : ''} ×</span>`;
       }
 
-      if (typeof origFn === 'function') {
-        origFn();
-      }
+      window.openBatchCertificatePreview();
 
       if (chipContainer) {
         chipContainer.innerHTML = oldChips;
@@ -18493,6 +18477,8 @@ import {
         alert('Buka preview sertifikat terlebih dahulu.');
         return;
       }
+
+      document.body.classList.remove('printing-qr', 'printing-batch-qr', 'printing-invoice');
 
       let styleTag = document.getElementById('dynamicCertPrintStyle');
       if (!styleTag) {
