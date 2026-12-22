@@ -18237,7 +18237,7 @@ import {
 
   window.findDesktopAdminTab = function() {
     const tabs = Array.from(document.querySelectorAll('.app-nav-tabs .tab'));
-    return tabs.find(t => /admin/i.test(t.textContent || '')) || null;
+    return tabs.find(t => /admin|pengaturan|panel/i.test(t.textContent || '')) || null;
   };
 
   window.switchMobileAdmin = function(btnEl) {
@@ -18248,10 +18248,12 @@ import {
     if (adminTab) {
       adminTab.click();
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (window.WL_Sub && typeof window.WL_Sub.openSuperadminModal === 'function') {
+      window.WL_Sub.openSuperadminModal();
     } else if (typeof openAdminModal === 'function') {
       openAdminModal();
-    } else if (typeof WL_Sub !== 'undefined' && typeof WL_Sub.openSuperAdmin === 'function') {
-      WL_Sub.openSuperAdmin();
+    } else {
+      alert('Tab/Panel Admin tidak ditemukan.');
     }
   };
 
@@ -18260,34 +18262,30 @@ import {
       const btn = document.getElementById('mobNavAdmin');
       if (!btn) return;
 
-      // 1. Ikuti visibilitas tab Admin di desktop (paling akurat)
-      const adminTab = window.findDesktopAdminTab();
-      let isAdminVisible = false;
-      if (adminTab) {
-        const st = window.getComputedStyle(adminTab);
-        isAdminVisible = (st.display !== 'none' && st.visibility !== 'hidden' && adminTab.offsetParent !== null);
-      }
+      // Cek teks header (badge "admin"), variabel global, dan localStorage
+      const headerText = (document.querySelector('header')?.textContent || '').toLowerCase();
+      const roleStr = String(
+        window.activeUserRole ||
+        window.currentUserRole ||
+        (window.currentUser && window.currentUser.role) ||
+        (window.WL_Sub && window.WL_Sub.role) ||
+        localStorage.getItem('pkm_active_role') ||
+        localStorage.getItem('pkm_user_role') ||
+        localStorage.getItem('userRole') ||
+        localStorage.getItem('role') ||
+        headerText
+      ).toLowerCase();
 
-      // 2. Fallback cek role global / localStorage
-      if (!isAdminVisible) {
-        const role = String(
-          (window.currentUser && window.currentUser.role) ||
-          (window.WL_Sub && window.WL_Sub.role) ||
-          localStorage.getItem('userRole') ||
-          localStorage.getItem('role') ||
-          ''
-        ).toLowerCase();
-        isAdminVisible = (role === 'admin' || role === 'superadmin');
-      }
-
-      btn.style.display = isAdminVisible ? 'flex' : 'none';
+      const isAdmin = roleStr.includes('admin') || roleStr.includes('superadmin');
+      btn.style.display = isAdmin ? 'flex' : 'none';
     }
 
     document.addEventListener('DOMContentLoaded', syncMobileAdminBtn);
     window.addEventListener('load', syncMobileAdminBtn);
-    setInterval(syncMobileAdminBtn, 1500);
+    setInterval(syncMobileAdminBtn, 1000);
   })();
 </script>
+  
 <script>
   // === PATCH SERTIFIKAT A4 LANDSCAPE (KLASIK 2 DESEMBER: DEPAN + BELAKANG) ===
   (function () {
