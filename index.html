@@ -18433,42 +18433,262 @@ import {
       area.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
-    // === PREVIEW SERTIFIKAT SATUAN (1 ANAK DARI DAFTAR BATCH) ===
-    window.previewSingleCertificateFromBatch = function (childIdOrName) {
-      const globalList = window.cachedGlobalKohortData || [];
-      let child = null;
+    // === PATCH SERTIFIKAT A4 LANDSCAPE (DECODE JSON + FALLBACK PINTAR) ===
+  (function () {
+    // Helper baru: otomatis mendeteksi & men-decode jika data berupa URL-encoded JSON (%7B%22...)
+    function parseChildInput(input) {
+      if (!input) return null;
+      if (typeof input === 'object') return input;
+      const str = String(input).trim();
+      if (str.startsWith('%7B') || str.startsWith('{')) {
+        try {
+          const decoded = str.startsWith('%7B') ? decodeURIComponent(str) : str;
+          return JSON.parse(decoded);
+        } catch (e) {
+          console.warn('Gagal parse JSON sertifikat:', e);
+        }
+      }
+      return null;
+    }
 
-      if (childIdOrName && globalList.length > 0) {
-        const key = String(childIdOrName).trim().toLowerCase();
+    function getSelectedChildrenForCert() {
+      // 1. Cek jika ada data override dari tombol Preview Satuan
+      if (window._tempSingleCertChild) {
+        return [window._tempSingleCertChild];
+      }
+
+      // 2. Prioritas Map bawaan 2 Desember
+      if (typeof selectedBatchQrMap !== 'undefined' && selectedBatchQrMap instanceof Map && selectedBatchQrMap.size > 0) {
+        return Array.from(selectedBatchQrMap.values());
+      }
+      if (window.selectedBatchQrMap instanceof Map && window.selectedBatchQrMap.size > 0) {
+        return Array.from(window.selectedBatchQrMap.values());
+      }
+
+      const globalList = window.cachedGlobalKohortData || [];
+      let ids = [];
+
+      if (window.selectedBatchQrIds instanceof Set) {
+        ids = Array.from(window.selectedBatchQrIds);
+      } else if (Array.isArray(window.selectedBatchQrIds)) {
+        ids = window.selectedBatchQrIds;
+      } else if (typeof window.getSelectedBatchQrChildren === 'function') {
+        const res = window.getSelectedBatchQrChildren();
+        if (Array.isArray(res) && res.length) return res;
+      }
+
+      if (ids.length > 0 && globalList.length > 0) {
+        return globalList.filter(c => ids.includes(c.id) || ids.includes(c.docId) || ids.includes(c.nik));
+      }
+
+      const checkedBoxes = document.querySelectorAll('input[type="checkbox"].batch-qr-checkbox:checked, input[type="checkbox"][data-child-id]:checked');
+      if (checkedBoxes.length > 0 && globalList.length > 0) {
+        const domIds = Array.from(checkedBoxes).map(el => el.dataset.childId || el.value);
+        return globalList.filter(c => domIds.includes(c.id) || domIds.includes(c.docId) || domIds.includes(c.nik));
+      }
+
+      // 3. Fallback dari chip HTML di #batchQrSelectedChips
+      const chipContainer = document.getElementById('batchQrSelectedChips');
+      if (chipContainer) {
+        const chips = Array.from(chipContainer.children).filter(el => el.textContent.trim().length > 0);
+        if (chips.length > 0) {
+          return chips.map((chip) => {
+            const rawText = chip.textContent.replace(/[×x✕]\s*$/i, '').trim();
+            const parsedObj = parseChildInput(rawText);
+            if (parsedObj) return parsedObj;
+
+            const match = rawText.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+            const namaChip = (match ? match[1] : rawText).trim();
+            const desaChip = (match ? match[2] : '').trim();
+
+            const found = globalList.find(c => {
+              const cNama = String(c.nama_anak || c.nama || c.NAMA_ANAK || c.namaBayi || '').trim().toLowerCase();
+              return cNama === namaChip.toLowerCase();
+            });
+
+            if (found) return found;
+
+            return {
+              nama_anak: namaChip,
+              desa: desaChip,
+              nama_ibu: '-',
+              tgl_lahir: '-',
+              nik: '-'
+            };
+          });
+        }
+      }
+
+      return [];
+    }
+
+    function formatTanggalIndo(tglStr) {
+      if (!tglStr || tglStr === '-') return '-';
+      const d = new Date(tglStr);
+      if (isNaN(d.getTime())) return tglStr;
+      return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+    }
+
+    window.openBatchCertificatePreview = function () {
+      const area = document.getElementById('certificatePrintArea');
+      const wrapper = document.getElementById('certPreviewWrapper');
+      const badge = document.getElementById('certPreviewCountBadge');
+
+      if (!area || !wrapper) {
+        alert('Elemen area sertifikat (#certificatePrintArea / #certPreviewWrapper) tidak ditemukan.');
+        return;
+      }
+
+      const selectedChildren = getSelectedChildrenForCert();
+      if (!selectedChildren.length) {
+        alert('Silakan pilih minimal 1 anak terlebih dahulu pada daftar Kartu QR.');
+        return;
+      }
+
+      const faskesName = (typeof getScopedFaskesName === 'function' ? getScopedFaskesName() : 'Puskesmas Melata');
+      const now = new Date();
+      const bulanRomawi = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][now.getMonth()];
+      const todayStr = now.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+      const tahun = now.getFullYear();
+
+      const antigenKeys = (typeof VAKSIN_ANAK_KEYS !== 'undefined' && Array.isArray(VAKSIN_ANAK_KEYS))
+        ? VAKSIN_ANAK_KEYS
+        : ['HB0', 'BCG', 'POLIO 1', 'DPT-HB-Hib 1', 'POLIO 2', 'PCV 1', 'ROTAVIRUS 1', 'DPT-HB-Hib 2', 'POLIO 3', 'PCV 2', 'ROTAVIRUS 2', 'DPT-HB-Hib 3', 'POLIO 4', 'IPV', 'ROTAVIRUS 3', 'CAMPAK/MR'];
+
+      wrapper.innerHTML = selectedChildren.map((rawChild, idx) => {
+        const child = parseChildInput(rawChild) || rawChild || {};
+        // Dukung huruf besar (format JSON) maupun huruf kecil (format Firestore/Kohort)
+        const namaAnak = String(child.nama_anak || child.NAMA_ANAK || child.nama || child.namaBayi || '-').toUpperCase();
+        const jkRaw = String(child.jk || child.JK || '').toUpperCase();
+        const jk = jkRaw === 'P' ? 'Perempuan' : (jkRaw === 'L' ? 'Laki-Laki' : '-');
+        const tglLahir = formatTanggalIndo(child.tgl_lahir || child.TGL_LAHIR || child.tanggal_lahir || child.tglLahir);
+        const namaIbu = child.nama_ibu || child.NAMA_IBU || child.nama_ortu || child.namaOrangTua || child.ortu || '-';
+        const desa = child.desa || child.DESA || child.wilayah || '-';
+        const alamat = child.alamat_rt || child.ALAMAT_RT || '';
+        const desaAlamat = alamat ? `Desa ${desa} (${alamat})` : `Desa ${desa}`;
+        const noUrut = String(idx + 1).padStart(3, '0');
+        const noSertifikat = `MM/IDL/${noUrut}/${bulanRomawi}/${tahun}`;
+
+        const rowsHtml = antigenKeys.map((vk, vIdx) => {
+          const cleanKey = vk.replace(/[\s\(\)<>-]/g, '_');
+          const fieldLower = `vaksin_${cleanKey}`;
+          const fieldUpper = `VAKSIN_${cleanKey.toUpperCase()}`;
+          const tglVax = child[fieldLower] || child[fieldUpper] || (child.jenis_imunisasi === vk ? child.tanggal_pelayanan : '');
+          const status = (tglVax && tglVax !== '-')
+            ? `<strong style="color:#065F46;">Sudah (${tglVax})</strong>`
+            : '<span style="color:#94A3B8;">-</span>';
+          return `<tr><td style="text-align:center;">${vIdx + 1}</td><td>${vk}</td><td style="text-align:center;">${status}</td></tr>`;
+        }).join('');
+
+        return `
+          <!-- HALAMAN 1: DEPAN SERTIFIKAT (A4 LANDSCAPE KLASIK) -->
+          <div class="certificate-page-a4-landscape">
+            <div class="cert-frame-outer">
+              <div class="cert-frame-inner">
+                <div class="cert-corner cert-corner-tl"></div>
+                <div class="cert-corner cert-corner-tr"></div>
+                <div class="cert-corner cert-corner-bl"></div>
+                <div class="cert-corner cert-corner-br"></div>
+
+                <div class="cert-header-landscape">
+                  <div class="cert-header-text-box">
+                    <h3>PEMERINTAH KABUPATEN LAMANDAU</h3>
+                    <h2>DINAS KESEHATAN — ${faskesName.toUpperCase()}</h2>
+                    <p>Jln. Tri Setya No. 01 Ds. Melata Kec. Menthobi Raya Kab. Lamandau, Kalimantan Tengah</p>
+                  </div>
+                </div>
+
+                <div class="cert-title-box">
+                  <div class="cert-main-title">SERTIFIKAT IMUNISASI</div>
+                  <div class="cert-no-text">Nomor: ${noSertifikat}</div>
+                </div>
+
+                <div class="cert-body-content" style="display:flex; align-items:center; justify-content:space-between; gap:24px; padding:0 16px;">
+                  <table class="cert-field-table" style="flex:1;">
+                    <tr><td class="cert-field-label">Nama Lengkap Anak</td><td style="width:14px;">:</td><td class="cert-field-val" style="font-size:1.1rem;">${namaAnak}</td></tr>
+                    <tr><td class="cert-field-label">Jenis Kelamin</td><td>:</td><td class="cert-field-val">${jk}</td></tr>
+                    <tr><td class="cert-field-label">Tanggal Lahir</td><td>:</td><td class="cert-field-val">${tglLahir}</td></tr>
+                    <tr><td class="cert-field-label">Nama Orang Tua / Ibu</td><td>:</td><td class="cert-field-val">${namaIbu}</td></tr>
+                    <tr><td class="cert-field-label">Desa / Alamat</td><td>:</td><td class="cert-field-val">${desaAlamat}</td></tr>
+                  </table>
+                  <div class="cert-photo-box-4x6">PAS FOTO<br>4 x 6</div>
+                </div>
+
+                <p style="text-align:center; font-size:0.86rem; color:#1E293B; margin:6px 24px; line-height:1.5;">
+                  Menyatakan bahwa anak tersebut di atas telah menyelesaikan seluruh rangkaian pelayanan imunisasi dan dinyatakan telah mendapatkan <strong>Imunisasi Dasar Lengkap (IDL)</strong> sesuai standar kesehatan nasional.
+                </p>
+
+                <div class="cert-slogan">"ANAK SEHAT GENERASI KUAT"</div>
+
+                <div style="display:flex; justify-content:space-around; text-align:center; font-size:0.82rem; margin-top:6px;">
+                  <div style="min-width:200px;">
+                    <div>Koordinator Imunisasi</div>
+                    <div style="font-weight:800; margin-top:46px; text-decoration:underline;">Tri Prio Heryanto</div>
+                    <div>NIP. 19890313 201101 1 002</div>
+                  </div>
+                  <div style="min-width:200px;">
+                    <div>Melata, ${todayStr}<br>Kepala ${faskesName}</div>
+                    <div style="font-weight:800; margin-top:32px; text-decoration:underline;">dr. Anang Argo Yuwono</div>
+                    <div>NIP. 19830521 201403 003</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- HALAMAN 2: BELAKANG (RIWAYAT ANTIGEN) -->
+          <div class="certificate-page-a4-landscape">
+            <div class="cert-frame-outer">
+              <div class="cert-frame-inner">
+                <div class="cert-title-box">
+                  <div class="cert-main-title" style="font-size:1.35rem; letter-spacing:3px;">RIWAYAT PEMBERIAN IMUNISASI</div>
+                  <div class="cert-no-text">Atas Nama: ${namaAnak} &bull; Tgl Lahir: ${tglLahir} &bull; Desa ${desa}</div>
+                </div>
+                <table class="cert-back-table">
+                  <thead>
+                    <tr>
+                      <th style="width:45px;">No</th>
+                      <th>Jenis Antigen / Vaksin</th>
+                      <th style="width:220px;">Status / Tanggal Pemberian</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rowsHtml}</tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      if (badge) badge.textContent = `${selectedChildren.length} Anak`;
+      area.style.display = 'block';
+      area.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
+    // === PREVIEW SERTIFIKAT SATUAN (LANGSUNG DECODE JSON DARI TOMBOL BAWAH LABEL QR) ===
+    window.previewSingleCertificateFromBatch = function (childIdOrName) {
+      let child = parseChildInput(childIdOrName);
+
+      if (!child) {
+        const globalList = window.cachedGlobalKohortData || [];
+        const key = String(childIdOrName || '').trim().toLowerCase();
         child = globalList.find(c =>
-          String(c.id || '').toLowerCase() === key ||
+          String(c.id || c.ID || '').toLowerCase() === key ||
           String(c.docId || '').toLowerCase() === key ||
           String(c.nik || '').toLowerCase() === key ||
-          String(c.nama || c.nama_anak || c.namaBayi || '').trim().toLowerCase() === key
+          String(c.nama_anak || c.NAMA_ANAK || c.nama || c.namaBayi || '').trim().toLowerCase() === key
         );
       }
 
-      if (!child && childIdOrName) {
-        child = { nama_anak: String(childIdOrName), desa: '-', nama_ibu: '-', tgl_lahir: '-', nik: '-' };
-      }
       if (!child) {
         alert('Data anak tidak ditemukan untuk preview sertifikat.');
         return;
       }
 
-      const chipContainer = document.getElementById('batchQrSelectedChips');
-      const oldChips = chipContainer ? chipContainer.innerHTML : '';
-      if (chipContainer) {
-        const desa = child.desa || child.wilayah || '';
-        const nama = child.nama_anak || child.nama || child.namaBayi || String(childIdOrName);
-        chipContainer.innerHTML = `<span>${nama}${desa ? ` (${desa})` : ''} ×</span>`;
-      }
-
+      // Lewati manipulasi chip HTML, langsung kirim objek anak ke render
+      window._tempSingleCertChild = child;
       window.openBatchCertificatePreview();
-
-      if (chipContainer) {
-        chipContainer.innerHTML = oldChips;
-      }
+      delete window._tempSingleCertChild;
     };
 
     window.printCertificateNow = function () {
@@ -18512,155 +18732,6 @@ import {
       `;
 
       window.print();
-    };
-  })();
-</script>
-<script>
-  // === JALUR CETAK LABEL QR: WEB BLUETOOTH & RAWBT (ANDROID) ===
-  (function () {
-    // Ambil daftar anak terpilih dari chip #batchQrSelectedChips atau cache
-    function getSelectedQrLabels() {
-      const globalList = window.cachedGlobalKohortData || [];
-      const chipContainer = document.getElementById('batchQrSelectedChips');
-      if (!chipContainer) return [];
-
-      const chips = Array.from(chipContainer.children).filter(el => el.textContent.trim().length > 0);
-      return chips.map((chip) => {
-        const rawText = chip.textContent.replace(/[×x✕]\s*$/i, '').trim();
-        const match = rawText.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
-        const namaChip = (match ? match[1] : rawText).trim();
-        const desaChip = (match ? match[2] : '').trim();
-
-        const found = globalList.find(c =>
-          (c.nama || c.nama_anak || c.namaBayi || '').trim().toLowerCase() === namaChip.toLowerCase()
-        );
-
-        return found || { nama: namaChip, desa: desaChip, nik: '-' };
-      });
-    }
-
-    // Susun perintah ESC/POS sederhana (teks label + QR native ESC/POS)
-    function buildEscPosBytes(labels) {
-      const encoder = new TextEncoder();
-      const chunks = [];
-      const push = (arr) => chunks.push(new Uint8Array(arr));
-      const text = (str) => chunks.push(encoder.encode(str));
-
-      // Initialize printer
-      push([0x1B, 0x40]);
-
-      labels.forEach((child) => {
-        const nama = (child.nama || child.nama_anak || child.namaBayi || '-').toUpperCase();
-        const desa = child.desa || child.wilayah || '-';
-        const qrData = String(child.id || child.docId || child.nik || nama);
-        const qrBytes = encoder.encode(qrData);
-        const pLen = qrBytes.length + 3;
-        const pL = pLen & 0xFF;
-        const pH = (pLen >> 8) & 0xFF;
-
-        // Center align
-        push([0x1B, 0x61, 0x01]);
-        // Bold ON + Nama
-        push([0x1B, 0x45, 0x01]);
-        text(`${nama}\n`);
-        push([0x1B, 0x45, 0x00]);
-        text(`${desa}\n`);
-
-        // QR Code Model 2 (ESC/POS)
-        push([0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00]); // model
-        push([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x05]);       // module size
-        push([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31]);       // error correction M
-        push([0x1D, 0x28, 0x6B, pL, pH, 0x31, 0x50, 0x30]);           // store data
-        chunks.push(qrBytes);
-        push([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30]);       // print QR
-
-        text(`\n--------------------\n\n`);
-      });
-
-      const totalLen = chunks.reduce((sum, c) => sum + c.length, 0);
-      const out = new Uint8Array(totalLen);
-      let offset = 0;
-      chunks.forEach((c) => {
-        out.set(c, offset);
-        offset += c.length;
-      });
-      return out;
-    }
-
-    function uint8ToBase64(bytes) {
-      let binary = '';
-      for (let i = 0; i < bytes.length; i++) {
-        binary += String.fromCharCode(bytes[i]);
-      }
-      return btoa(binary);
-    }
-
-    // 1. WEB BLUETOOTH API (Langsung dari Chrome Android/Desktop via HTTPS)
-    window.printBatchQrViaWebBluetooth = async function () {
-      const labels = getSelectedQrLabels();
-      if (!labels.length) {
-        alert('Silakan pilih minimal 1 anak terlebih dahulu pada daftar Kartu QR.');
-        return;
-      }
-
-      if (!navigator.bluetooth) {
-        alert('Browser ini tidak mendukung Web Bluetooth. Gunakan Google Chrome di Android/Desktop atau pilih jalur RawBT.');
-        return;
-      }
-
-      try {
-        const device = await navigator.bluetooth.requestDevice({
-          acceptAllDevices: true,
-          optionalServices: [
-            '000018f0-0000-1000-8000-00805f9b34fb',
-            '49535343-fe7d-4ae5-8fa9-9fafd205e455',
-            'e7810a71-73ae-499d-8c15-faa9aef0c3f2'
-          ]
-        });
-
-        const server = await device.gatt.connect();
-        const services = await server.getPrimaryServices();
-        let writeChar = null;
-
-        for (const svc of services) {
-          const chars = await svc.getCharacteristics();
-          writeChar = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
-          if (writeChar) break;
-        }
-
-        if (!writeChar) {
-          throw new Error('Karakteristik tulis Bluetooth tidak ditemukan pada printer ini.');
-        }
-
-        const data = buildEscPosBytes(labels);
-        const chunkSize = 100;
-        for (let i = 0; i < data.length; i += chunkSize) {
-          const slice = data.slice(i, i + chunkSize);
-          if (writeChar.properties.writeWithoutResponse) {
-            await writeChar.writeValueWithoutResponse(slice);
-          } else {
-            await writeChar.writeValue(slice);
-          }
-        }
-
-        alert(`Berhasil mengirim ${labels.length} label QR ke printer Bluetooth.`);
-      } catch (err) {
-        if (err && err.name === 'NotFoundError') return; // user menutup pop-up pilih perangkat
-        alert('Gagal mencetak via Bluetooth Web: ' + (err.message || err));
-      }
-    };
-
-    // 2. RAWBT (Android Intent)
-    window.printBatchQrViaRawBT = function () {
-      const labels = getSelectedQrLabels();
-      if (!labels.length) {
-        alert('Silakan pilih minimal 1 anak terlebih dahulu pada daftar Kartu QR.');
-        return;
-      }
-
-      const data = buildEscPosBytes(labels);
-      const b64 = uint8ToBase64(data);
-      window.location.href = `rawbt:base64,${b64}`;
     };
   })();
 </script>
