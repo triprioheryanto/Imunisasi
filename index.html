@@ -17932,8 +17932,14 @@ import {
       document.addEventListener('click', function(e) {
         if (self.canUsePremiumFeatures()) return;
         const targetBtn = e.target.closest('button, a');
-        if (!targetBtn || targetBtn.closest('.wl-modal-overlay') || targetBtn.closest('#wlSubStatusDock')) return;
-
+        if (
+          !targetBtn ||
+          targetBtn.closest('.wl-modal-overlay') ||
+          targetBtn.closest('#wlSubStatusDock') ||
+          targetBtn.closest('#adminPanel') ||
+          targetBtn.closest('#tabAdmin') ||
+          targetBtn.closest('.admin-section')
+        ) return;
         const txt = (targetBtn.textContent || '').toLowerCase();
         const onclickAttr = (targetBtn.getAttribute('onclick') || '').toLowerCase();
         const idAttr = (targetBtn.id || '').toLowerCase();
@@ -18287,10 +18293,60 @@ import {
 </script>
   
 <script>
-  // === PATCH SERTIFIKAT A4 LANDSCAPE (KLASIK 2 DESEMBER: DEPAN + BELAKANG) ===
+  // === PATCH SERTIFIKAT A4 LANDSCAPE (FIX JSON ENCODED & DATA LENGKAP) ===
   (function () {
+    // Helper aman untuk mem-parsing objek anak baik dari object, JSON string, atau encodeURIComponent
+    function normalizeChildObject(input) {
+      if (!input) return null;
+      if (typeof input === 'object') return input;
+
+      const raw = String(input).trim();
+      if (!raw) return null;
+
+      // Coba decode URL lalu JSON.parse (memperbaiki bug %7B%22ID%22%3A...)
+      try {
+        const decoded = decodeURIComponent(raw);
+        if (decoded.startsWith('{') && decoded.endsWith('}')) {
+          return JSON.parse(decoded);
+        }
+      } catch (e) {}
+
+      try {
+        if (raw.startsWith('{') && raw.endsWith('}')) {
+          return JSON.parse(raw);
+        }
+      } catch (e) {}
+
+      return null;
+    }
+
+    function getAllKnownChildren() {
+      const pools = [
+        typeof cachedGlobalKohortData !== 'undefined' ? cachedGlobalKohortData : null,
+        window.cachedGlobalKohortData,
+        typeof allChildrenData !== 'undefined' ? allChildrenData : null,
+        typeof childrenList !== 'undefined' ? childrenList : null,
+        typeof kohortData !== 'undefined' ? kohortData : null,
+        window._cachedChildrenList
+      ].filter(Array.isArray);
+
+      const merged = [];
+      const seen = new Set();
+      pools.forEach(arr => {
+        arr.forEach(item => {
+          if (!item) return;
+          const k = String(item.id || item.docId || item.nama_anak || item.nama || '').toLowerCase();
+          if (k && !seen.has(k)) {
+            seen.add(k);
+            merged.push(item);
+          }
+        });
+      });
+      return merged;
+    }
+
     function getSelectedChildrenForCert() {
-      // Prioritas 1: Map bawaan dari versi 2 Desember
+      // Prioritas 1: Map bawaan
       if (typeof selectedBatchQrMap !== 'undefined' && selectedBatchQrMap instanceof Map && selectedBatchQrMap.size > 0) {
         return Array.from(selectedBatchQrMap.values());
       }
@@ -18298,7 +18354,7 @@ import {
         return Array.from(window.selectedBatchQrMap.values());
       }
 
-      const globalList = window.cachedGlobalKohortData || [];
+      const globalList = getAllKnownChildren();
       let ids = [];
 
       if (window.selectedBatchQrIds instanceof Set) {
@@ -18332,17 +18388,24 @@ import {
             const desaChip = (match ? match[2] : '').trim();
 
             const found = globalList.find(c => {
-              const cNama = (c.nama || c.nama_anak || c.namaBayi || '').trim().toLowerCase();
+              const cNama = String(c.nama || c.nama_anak || c.namaBayi || '').trim().toLowerCase();
               return cNama === namaChip.toLowerCase();
             });
 
             if (found) return found;
+
+            // Coba cari di cache offline jika ada
+            if (typeof window.findChildOfflineOrMemory === 'function') {
+              const offline = window.findChildOfflineOrMemory(namaChip);
+              if (offline) return offline;
+            }
 
             return {
               nama_anak: namaChip,
               desa: desaChip,
               nama_ibu: '-',
               tgl_lahir: '-',
+              jk: '-',
               nik: '-'
             };
           });
@@ -18359,23 +18422,7 @@ import {
       return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
     }
 
-    window.openBatchCertificatePreview = function () {
-      const area = document.getElementById('certificatePrintArea');
-      const wrapper = document.getElementById('certPreviewWrapper');
-      const badge = document.getElementById('certPreviewCountBadge');
-
-      if (!area || !wrapper) {
-        alert('Elemen area sertifikat (#certificatePrintArea / #certPreviewWrapper) tidak ditemukan.');
-        return;
-      }
-
-      const selectedChildren = getSelectedChildrenForCert();
-      if (!selectedChildren.length) {
-        alert('Silakan pilih minimal 1 anak terlebih dahulu pada daftar Kartu QR.');
-        return;
-      }
-
-      // Identitas klasik Puskesmas Melata (tidak bergantung pada White-Label Pro yang rusak)
+    function renderCertificateHtml(selectedChildren) {
       const faskesName = (typeof getScopedFaskesName === 'function' ? getScopedFaskesName() : 'Puskesmas Melata');
       const now = new Date();
       const bulanRomawi = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][now.getMonth()];
@@ -18386,9 +18433,9 @@ import {
         ? VAKSIN_ANAK_KEYS
         : ['HB0', 'BCG', 'POLIO 1', 'DPT-HB-Hib 1', 'POLIO 2', 'PCV 1', 'ROTAVIRUS 1', 'DPT-HB-Hib 2', 'POLIO 3', 'PCV 2', 'ROTAVIRUS 2', 'DPT-HB-Hib 3', 'POLIO 4', 'IPV', 'ROTAVIRUS 3', 'CAMPAK/MR'];
 
-      wrapper.innerHTML = selectedChildren.map((child, idx) => {
+      return selectedChildren.map((child, idx) => {
         const namaAnak = String(child.nama_anak || child.nama || child.namaBayi || '-').toUpperCase();
-        const jk = child.jk === 'P' ? 'Perempuan' : (child.jk === 'L' ? 'Laki-Laki' : '-');
+        const jk = child.jk === 'P' ? 'Perempuan' : (child.jk === 'L' ? 'Laki-Laki' : (child.jk || '-'));
         const tglLahir = formatTanggalIndo(child.tgl_lahir || child.tanggal_lahir || child.tglLahir);
         const namaIbu = child.nama_ibu || child.nama_ortu || child.namaOrangTua || child.ortu || '-';
         const desa = child.desa || child.wilayah || '-';
@@ -18398,8 +18445,9 @@ import {
         const noSertifikat = `MM/IDL/${noUrut}/${bulanRomawi}/${tahun}`;
 
         const rowsHtml = antigenKeys.map((vk, vIdx) => {
-          const fieldKey = `vaksin_${vk.replace(/[\s\(\)<>-]/g, '_')}`;
-          const tglVax = child[fieldKey] || (child.jenis_imunisasi === vk ? child.tanggal_pelayanan : '');
+          const normKey = `vaksin_${vk.replace(/[\s\(\)<>-]/g, '_')}`;
+          const lowerKey = normKey.toLowerCase();
+          const tglVax = child[normKey] || child[lowerKey] || (child.jenis_imunisasi === vk ? child.tanggal_pelayanan : '');
           const status = (tglVax && tglVax !== '-')
             ? `<strong style="color:#065F46;">Sudah (${tglVax})</strong>`
             : '<span style="color:#94A3B8;">-</span>';
@@ -18485,48 +18533,65 @@ import {
           </div>
         `;
       }).join('');
+    }
 
+    window.openBatchCertificatePreview = function () {
+      const area = document.getElementById('certificatePrintArea');
+      const wrapper = document.getElementById('certPreviewWrapper');
+      const badge = document.getElementById('certPreviewCountBadge');
+
+      if (!area || !wrapper) {
+        alert('Elemen area sertifikat (#certificatePrintArea / #certPreviewWrapper) tidak ditemukan.');
+        return;
+      }
+
+      const selectedChildren = getSelectedChildrenForCert();
+      if (!selectedChildren.length) {
+        alert('Silakan pilih minimal 1 anak terlebih dahulu pada daftar Kartu QR.');
+        return;
+      }
+
+      wrapper.innerHTML = renderCertificateHtml(selectedChildren);
       if (badge) badge.textContent = `${selectedChildren.length} Anak`;
       area.style.display = 'block';
       area.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
-    // === PREVIEW SERTIFIKAT SATUAN (1 ANAK DARI DAFTAR BATCH) ===
-    window.previewSingleCertificateFromBatch = function (childIdOrName) {
-      const globalList = window.cachedGlobalKohortData || [];
-      let child = null;
+    // === PREVIEW SERTIFIKAT SATUAN (LANGSUNG DARI OBJEK / JSON ENCODED) ===
+    window.previewSingleCertificateFromBatch = function (childInput) {
+      const area = document.getElementById('certificatePrintArea');
+      const wrapper = document.getElementById('certPreviewWrapper');
+      const badge = document.getElementById('certPreviewCountBadge');
 
-      if (childIdOrName && globalList.length > 0) {
-        const key = String(childIdOrName).trim().toLowerCase();
+      if (!area || !wrapper) {
+        alert('Elemen area sertifikat (#certificatePrintArea / #certPreviewWrapper) tidak ditemukan.');
+        return;
+      }
+
+      // 1. Parse langsung jika berupa JSON string / encodeURIComponent
+      let child = normalizeChildObject(childInput);
+
+      // 2. Jika bukan objek JSON, cari di globalList berdasarkan id/nik/nama
+      if (!child && childInput) {
+        const key = String(childInput).trim().toLowerCase();
+        const globalList = getAllKnownChildren();
         child = globalList.find(c =>
           String(c.id || '').toLowerCase() === key ||
           String(c.docId || '').toLowerCase() === key ||
           String(c.nik || '').toLowerCase() === key ||
           String(c.nama || c.nama_anak || c.namaBayi || '').trim().toLowerCase() === key
-        );
+        ) || null;
       }
 
-      if (!child && childIdOrName) {
-        child = { nama_anak: String(childIdOrName), desa: '-', nama_ibu: '-', tgl_lahir: '-', nik: '-' };
-      }
       if (!child) {
         alert('Data anak tidak ditemukan untuk preview sertifikat.');
         return;
       }
 
-      const chipContainer = document.getElementById('batchQrSelectedChips');
-      const oldChips = chipContainer ? chipContainer.innerHTML : '';
-      if (chipContainer) {
-        const desa = child.desa || child.wilayah || '';
-        const nama = child.nama_anak || child.nama || child.namaBayi || String(childIdOrName);
-        chipContainer.innerHTML = `<span>${nama}${desa ? ` (${desa})` : ''} ×</span>`;
-      }
-
-      window.openBatchCertificatePreview();
-
-      if (chipContainer) {
-        chipContainer.innerHTML = oldChips;
-      }
+      wrapper.innerHTML = renderCertificateHtml([child]);
+      if (badge) badge.textContent = `1 Anak`;
+      area.style.display = 'block';
+      area.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
     window.printCertificateNow = function () {
